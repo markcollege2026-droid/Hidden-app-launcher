@@ -18,7 +18,10 @@ import com.google.android.material.card.MaterialCardView
 
 class MainAdapter(
     private val onAppClicked: (SelectedAppDisplay) -> Unit,
+    /** Long-press-and-release on an unavailable tile: manual removal. */
     private val onAppLongClicked: (SelectedAppDisplay) -> Unit = {},
+    /** Long-press-and-release on an installed app tile: open App info. */
+    private val onAppInfoClicked: (SelectedAppDisplay) -> Unit = {},
     private val onGroupClicked: (AppGroup, List<SelectedAppDisplay>, View) -> Unit,
     private val onGroupLongClicked: (AppGroup) -> Unit,
     private val onAppDroppedOnto: (dragged: MainItem, target: MainItem) -> Unit,
@@ -208,9 +211,23 @@ class MainAdapter(
         return false
     }
 
+    /** Start the system drag for a tile (grouping / reordering). */
+    private fun startTileDrag(view: View, identifier: String) {
+        val clip = ClipData.newPlainText("tile", identifier)
+        val shadow = View.DragShadowBuilder(view)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            view.startDragAndDrop(clip, shadow, null, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            view.startDrag(clip, shadow, null, 0)
+        }
+        view.alpha = 0.7f
+    }
+
     inner class AppViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val iconView: ImageView = itemView.findViewById(R.id.appIcon)
         private val labelView: TextView = itemView.findViewById(R.id.appLabel)
+        private val gesture = LongPressDragTouch()
 
         fun bind(item: MainItem.App) {
             val app = item.display
@@ -222,7 +239,7 @@ class MainAdapter(
                 labelView.visibility = if (showLabels) View.VISIBLE else View.GONE
                 iconView.setImageResource(R.drawable.ic_app_placeholder)
                 itemView.setOnClickListener(null)
-                itemView.setOnLongClickListener(null)
+                gesture.unbind(itemView)
                 return
             }
             labelView.text = app.label
@@ -239,25 +256,17 @@ class MainAdapter(
                 onAppClicked(app)
             }
 
-            itemView.setOnLongClickListener { v ->
-                if (!app.isAvailable) {
-                    // Stale/unavailable tile: long-press offers manual removal
-                    // instead of drag-to-group (grouping a missing app is useless).
-                    onAppLongClicked(app)
-                    return@setOnLongClickListener true
-                }
-                val identifier = item.identifier()
-                val clip = ClipData.newPlainText("app", identifier)
-                val shadow = View.DragShadowBuilder(v)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    v.startDragAndDrop(clip, shadow, null, 0)
-                } else {
-                    @Suppress("DEPRECATION")
-                    v.startDrag(clip, shadow, null, 0)
-                }
-                v.alpha = 0.7f
-                true
-            }
+            // Long-press and release: App info (installed app) or manual
+            // removal (stale/unavailable tile, which has no App info page
+            // and is useless to group). Long-press then drag: group/reorder.
+            gesture.bind(
+                itemView,
+                canDrag = app.isAvailable,
+                onRelease = {
+                    if (app.isAvailable) onAppInfoClicked(app) else onAppLongClicked(app)
+                },
+                onDragStart = { v -> startTileDrag(v, item.identifier()) }
+            )
         }
 
         /** Resolve the best icon currently available: progressive override, model, placeholder. */
@@ -276,6 +285,7 @@ class MainAdapter(
     }
 
     inner class GroupViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        private val gesture = LongPressDragTouch()
         private val labelView: TextView = itemView.findViewById(R.id.groupLabel)
         private val folderCard: MaterialCardView = itemView.findViewById(R.id.folderCard)
         private val previewGrid: GridLayout = itemView.findViewById(R.id.previewGrid)
@@ -290,41 +300,26 @@ class MainAdapter(
             labelView.text = group.name
             labelView.visibility = if (showLabels) View.VISIBLE else View.GONE
             buildPreview(members)
-            // Make entire grouped item tappable anywhere — folder icon, preview, label
-            val openClick = View.OnClickListener {
+            // Whole tile is one touch target: children must not consume
+            // touches, or the tile-level click/long-press/drag gesture
+            // would only work on the gaps between them.
+            folderCard.isClickable = false
+            folderCard.isLongClickable = false
+            previewGrid.isClickable = false
+            previewGrid.isLongClickable = false
+            labelView.isClickable = false
+            labelView.isLongClickable = false
+            itemView.setOnClickListener {
                 onGroupClicked(group, members, folderCard)
             }
-            itemView.setOnClickListener(openClick)
-            folderCard.setOnClickListener(openClick)
-            previewGrid.setOnClickListener(openClick)
-            labelView.setOnClickListener(openClick)
-
-            itemView.setOnLongClickListener {
-                onGroupLongClicked(group)
-                true
-            }
-            // Also allow long-press on label to trigger options
-            labelView.setOnLongClickListener {
-                onGroupLongClicked(group)
-                true
-            }
-            // Preview grid also supports long-press for options (if not dragging)
-            previewGrid.setOnLongClickListener {
-                onGroupLongClicked(group)
-                true
-            }
-            folderCard.setOnLongClickListener {
-                val identifier = item.identifier()
-                val clip = ClipData.newPlainText("group", identifier)
-                val shadow = View.DragShadowBuilder(itemView)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    itemView.startDragAndDrop(clip, shadow, null, 0)
-                } else {
-                    @Suppress("DEPRECATION")
-                    itemView.startDrag(clip, shadow, null, 0)
-                }
-                true
-            }
+            // Long-press and release anywhere on the tile: group options.
+            // Long-press then drag: reorder / merge / add.
+            gesture.bind(
+                itemView,
+                canDrag = true,
+                onRelease = { onGroupLongClicked(group) },
+                onDragStart = { startTileDrag(itemView, item.identifier()) }
+            )
         }
 
         private fun buildPreview(members: List<SelectedAppDisplay>) {

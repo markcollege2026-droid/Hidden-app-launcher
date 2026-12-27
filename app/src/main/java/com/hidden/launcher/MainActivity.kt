@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.DragEvent
@@ -151,6 +152,7 @@ class MainActivity : AppCompatActivity() {
                     showRemoveFromGroupDialog(display, group)
                 }
             },
+            onAppInfoClicked = { display -> openAppInfo(display.packageName) },
             onDragStarted = {
                 // Shrink folder back to its icon so home slots are visible for placement
                 // Same drag interaction as creation — group blocks slots, so it must shrink
@@ -169,6 +171,7 @@ class MainActivity : AppCompatActivity() {
         adapter = MainAdapter(
             onAppClicked = { display -> launchApp(display) },
             onAppLongClicked = { display -> showRemoveFromLauncherDialog(display) },
+            onAppInfoClicked = { display -> openAppInfo(display.packageName) },
             onGroupClicked = { group, members, anchor -> openFolderOverlay(group, members, anchor) },
             onGroupLongClicked = { group -> showGroupOptions(group) },
             onAppDroppedOnto = { dragged, target -> handleDrop(dragged, target) },
@@ -861,6 +864,20 @@ class MainActivity : AppCompatActivity() {
                     anchorViewForAnimation = null
                 }
             }.start()
+        }
+    }
+
+    /** Long-press-and-release on an installed app tile (home or folder). */
+    private fun openAppInfo(packageName: String) {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        } catch (e: Exception) {
+            Toast.makeText(this, R.string.app_info_failed, Toast.LENGTH_SHORT).show()
         }
     }
 

@@ -17,7 +17,10 @@ import androidx.recyclerview.widget.RecyclerView
  */
 class FolderContentAdapter(
     private val onAppClicked: (SelectedAppDisplay) -> Unit,
+    /** Long-press-and-release on an unavailable member: remove options. */
     private val onAppLongClicked: ((SelectedAppDisplay) -> Unit)? = null,
+    /** Long-press-and-release on an installed member: open App info. */
+    private val onAppInfoClicked: ((SelectedAppDisplay) -> Unit)? = null,
     private val onDragStarted: (() -> Unit)? = null,
     /** Live icon-cache lookup (repository LruCache); never touches PackageManager. */
     private val iconLookup: (String) -> Drawable? = { null }
@@ -76,6 +79,7 @@ class FolderContentAdapter(
     }
 
     inner class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        private val gesture = LongPressDragTouch()
         private val iconView: ImageView = itemView.findViewById(R.id.appIcon)
         private val labelView: TextView = itemView.findViewById(R.id.appLabel)
 
@@ -92,7 +96,7 @@ class FolderContentAdapter(
             if (item.isPlaceholder) {
                 itemView.alpha = 0.5f
                 itemView.setOnClickListener(null)
-                itemView.setOnLongClickListener(null)
+                gesture.unbind(itemView)
                 return
             }
             if (!item.isAvailable || !item.launchable) {
@@ -105,32 +109,36 @@ class FolderContentAdapter(
                 onAppClicked(item)
             }
 
-            itemView.setOnLongClickListener { v ->
-                val gid = currentGroupId
-                if (!item.isAvailable && onAppLongClicked != null) {
-                    // Stale/unavailable member: offer remove-from-group /
-                    // remove-from-launcher instead of drag-out.
-                    onAppLongClicked.invoke(item)
-                    true
-                } else if (gid != null) {
-                    val clip = ClipData.newPlainText("group_member", "remove:$gid:${item.packageName}")
-                    val shadow = View.DragShadowBuilder(v)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        v.startDragAndDrop(clip, shadow, null, 0)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        v.startDrag(clip, shadow, null, 0)
+            // Long-press and release: App info (installed member) or remove
+            // options (stale/unavailable member). Long-press then drag:
+            // drag out of the folder / reorder within it.
+            val gid = currentGroupId
+            gesture.bind(
+                itemView,
+                canDrag = item.isAvailable && gid != null,
+                onRelease = {
+                    if (!item.isAvailable) onAppLongClicked?.invoke(item)
+                    else onAppInfoClicked?.invoke(item)
+                },
+                onDragStart = { v ->
+                    if (gid != null) {
+                        val clip = ClipData.newPlainText(
+                            "group_member", "remove:$gid:${item.packageName}"
+                        )
+                        val shadow = View.DragShadowBuilder(v)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            v.startDragAndDrop(clip, shadow, null, 0)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            v.startDrag(clip, shadow, null, 0)
+                        }
+                        v.alpha = 0.7f
+                        // Notify activity to shrink folder back to icon so
+                        // home slots are visible for placement.
+                        onDragStarted?.invoke()
                     }
-                    // Notify activity to shrink folder back to icon so home slots are visible
-                    onDragStarted?.invoke()
-                    true
-                } else {
-                    if (onAppLongClicked != null) {
-                        onAppLongClicked.invoke(item)
-                        true
-                    } else false
                 }
-            }
+            )
         }
     }
 }
