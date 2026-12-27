@@ -92,6 +92,20 @@ class HomeSearchTest {
     }
 
     @Test
+    fun `filter then clear returns the identical items, unmutated`() {
+        // Device bug: after backspacing to empty, returning tiles rendered
+        // greyed/blank. Filtering must not mutate the full list's items;
+        // clearing hands back the very same displays (icons included).
+        val filtered = HomeSearch.filterItems(items, "whats")
+        assertEquals(1, filtered.size)
+        val restored = HomeSearch.filterItems(items, "")
+        assertEquals(items.size, restored.size)
+        for (i in items.indices) {
+            org.junit.Assert.assertSame(items[i], restored[i])
+        }
+    }
+
+    @Test
     fun `query is trimmed`() {
         assertEquals(1, HomeSearch.filterItems(items, "  mail ").size)
     }

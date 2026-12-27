@@ -18,7 +18,9 @@ import androidx.recyclerview.widget.RecyclerView
 class FolderContentAdapter(
     private val onAppClicked: (SelectedAppDisplay) -> Unit,
     private val onAppLongClicked: ((SelectedAppDisplay) -> Unit)? = null,
-    private val onDragStarted: (() -> Unit)? = null
+    private val onDragStarted: (() -> Unit)? = null,
+    /** Live icon-cache lookup (repository LruCache); never touches PackageManager. */
+    private val iconLookup: (String) -> Drawable? = { null }
 ) : RecyclerView.Adapter<FolderContentAdapter.ViewHolder>() {
 
     private var items: List<SelectedAppDisplay> = emptyList()
@@ -32,18 +34,25 @@ class FolderContentAdapter(
             }
         }
     private var currentGroupId: String? = null
-    private val iconOverrides = mutableMapOf<String, Drawable>()
+    private val iconOverrides = IconOverrides()
 
     fun submitList(newItems: List<SelectedAppDisplay>, groupId: String? = null) {
         items = newItems
         currentGroupId = groupId
-        iconOverrides.keys.retainAll(newItems.map { it.packageName }.toSet())
+        // No icon pruning here: newItems is one folder's members, and
+        // evicting every other app's icon stranded tiles on the grey
+        // placeholder. Pruning happens via pruneIcons(full selection).
         notifyDataSetChanged()
+    }
+
+    /** Drop icon overrides for packages no longer selected (full selection). */
+    fun pruneIcons(liveSelection: Set<String>) {
+        iconOverrides.pruneTo(liveSelection)
     }
 
     /** Attach an icon that finished loading after the folder was rendered. */
     fun setIcon(packageName: String, icon: Drawable) {
-        iconOverrides[packageName] = icon
+        iconOverrides.put(packageName, icon)
         for (position in items.indices) {
             if (items[position].packageName == packageName) notifyItemChanged(position)
         }
@@ -74,7 +83,7 @@ class FolderContentAdapter(
             itemView.setBackgroundColor(Color.TRANSPARENT)
             labelView.text = item.label
             labelView.visibility = if (showLabels) View.VISIBLE else View.GONE
-            val icon = if (item.isPlaceholder) null else iconOverrides[item.packageName] ?: item.icon
+            val icon = if (item.isPlaceholder) null else iconOverrides.resolve(item.packageName, item.icon, iconLookup)
             if (icon != null) {
                 iconView.setImageDrawable(icon)
             } else {

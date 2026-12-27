@@ -155,10 +155,12 @@ class MainActivity : AppCompatActivity() {
                 // Shrink folder back to its icon so home slots are visible for placement
                 // Same drag interaction as creation — group blocks slots, so it must shrink
                 closeFolderOverlay()
-            }
+            },
+            iconLookup = { pkg -> appRepository.getCachedIcon(pkg) }
         )
         folderRecycler.layoutManager = GridLayoutManager(this, calculateFolderSpanCount())
         folderRecycler.adapter = folderContentAdapter
+        folderRecycler.itemAnimator = null // see recyclerView note: no alpha fades
 
         folderDim.setOnClickListener { closeFolderOverlay() }
         folderClose.setOnClickListener { closeFolderOverlay() }
@@ -170,7 +172,8 @@ class MainActivity : AppCompatActivity() {
             onGroupClicked = { group, members, anchor -> openFolderOverlay(group, members, anchor) },
             onGroupLongClicked = { group -> showGroupOptions(group) },
             onAppDroppedOnto = { dragged, target -> handleDrop(dragged, target) },
-            onRemoveFromGroupDropped = { groupId, pkg, target -> handleRemoveDropOnTarget(groupId, pkg, target) }
+            onRemoveFromGroupDropped = { groupId, pkg, target -> handleRemoveDropOnTarget(groupId, pkg, target) },
+            iconLookup = { pkg -> appRepository.getCachedIcon(pkg) }
         )
 
         recyclerView.layoutManager = GridLayoutManager(
@@ -178,6 +181,11 @@ class MainActivity : AppCompatActivity() {
             PrefsHelper.resolveSpanCount(prefsHelper.getGridColumns(), calculateSpanCount())
         )
         recyclerView.adapter = adapter
+        // No item animations: every keystroke re-submits the filtered list,
+        // and DefaultItemAnimator's add/remove/change fades fight the
+        // tiles' resting alpha (interrupted fades strand tiles dimmed or
+        // blank). Instant updates also suit a performance-first launcher.
+        recyclerView.itemAnimator = null
         adapter.showLabels = prefsHelper.getShowLabels()
         folderContentAdapter.showLabels = prefsHelper.getShowLabels()
 
@@ -692,6 +700,8 @@ class MainActivity : AppCompatActivity() {
     private fun showEmptyState() {
         allItems = emptyList()
         currentItems = emptyList()
+        adapter.pruneIcons(emptySet())
+        folderContentAdapter.pruneIcons(emptySet())
         noResultsText.visibility = View.GONE
         adapter.submitList(emptyList())
         setLoading(false)
@@ -704,6 +714,17 @@ class MainActivity : AppCompatActivity() {
         emptyView.visibility = View.GONE
         recyclerView.visibility = View.VISIBLE
         allItems = items
+        // Prune icon overrides against the FULL selection only. Search
+        // filtering (applySearchFilter) must never prune: filtered-out
+        // apps keep their icons so clearing the query restores real tiles.
+        val liveSelection = items.flatMap { item ->
+            when (item) {
+                is MainItem.App -> listOf(item.display.packageName)
+                is MainItem.Group -> item.group.packageNames
+            }
+        }.toSet()
+        adapter.pruneIcons(liveSelection)
+        folderContentAdapter.pruneIcons(liveSelection)
         applySearchFilter()
     }
 

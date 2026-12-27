@@ -22,7 +22,9 @@ class MainAdapter(
     private val onGroupClicked: (AppGroup, List<SelectedAppDisplay>, View) -> Unit,
     private val onGroupLongClicked: (AppGroup) -> Unit,
     private val onAppDroppedOnto: (dragged: MainItem, target: MainItem) -> Unit,
-    private val onRemoveFromGroupDropped: (groupId: String, packageName: String, target: MainItem?) -> Unit = { _, _, _ -> }
+    private val onRemoveFromGroupDropped: (groupId: String, packageName: String, target: MainItem?) -> Unit = { _, _, _ -> },
+    /** Live icon-cache lookup (repository LruCache); never touches PackageManager. */
+    private val iconLookup: (String) -> Drawable? = { null }
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private var items: List<MainItem> = emptyList()
@@ -37,10 +39,11 @@ class MainAdapter(
         }
 
     /**
-     * Icons that arrived after the list was rendered (progressive icon loading).
-     * Cleared lazily by [submitList] so a refresh keeps icons that are still valid.
+     * Icons that arrived after the list was rendered (progressive icon
+     * loading). Pruned only via [pruneIcons] against the full selection —
+     * never against a submitted list, which may be search-filtered.
      */
-    private val iconOverrides = mutableMapOf<String, Drawable>()
+    private val iconOverrides = IconOverrides()
 
     companion object {
         private const val TYPE_APP = 0
@@ -77,15 +80,17 @@ class MainAdapter(
     }
 
     fun submitList(newItems: List<MainItem>) {
+        // Deliberately no icon pruning here: newItems may be a
+        // search-filtered subset, and evicting filtered-out apps' icons
+        // stranded their tiles on the grey placeholder when the query
+        // cleared. See IconOverrides.
         items = newItems
-        val livePackages = newItems.flatMap { item ->
-            when (item) {
-                is MainItem.App -> listOf(item.display.packageName)
-                is MainItem.Group -> item.group.packageNames
-            }
-        }.toSet()
-        iconOverrides.keys.retainAll(livePackages)
         notifyDataSetChanged()
+    }
+
+    /** Drop icon overrides for packages no longer selected (full selection). */
+    fun pruneIcons(liveSelection: Set<String>) {
+        iconOverrides.pruneTo(liveSelection)
     }
 
     /**
@@ -93,7 +98,7 @@ class MainAdapter(
      * Only affected app tiles / folder previews are re-bound.
      */
     fun setIcon(packageName: String, icon: Drawable) {
-        iconOverrides[packageName] = icon
+        iconOverrides.put(packageName, icon)
         for (position in items.indices) {
             val item = items[position]
             val affected = when (item) {
@@ -261,7 +266,7 @@ class MainAdapter(
                 iconView.setImageResource(R.drawable.ic_app_placeholder)
                 return
             }
-            val icon = iconOverrides[app.packageName] ?: app.icon
+            val icon = iconOverrides.resolve(app.packageName, app.icon, iconLookup)
             if (icon != null) {
                 iconView.setImageDrawable(icon)
             } else {
@@ -357,7 +362,7 @@ class MainAdapter(
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 }
                 val member = showMembers[i]
-                val memberIcon = iconOverrides[member.packageName] ?: member.icon
+                val memberIcon = iconOverrides.resolve(member.packageName, member.icon, iconLookup)
                 if (member.isPlaceholder || memberIcon == null) {
                     iv.setImageResource(R.drawable.ic_app_placeholder)
                 } else {
