@@ -26,6 +26,9 @@
     <string name="tap_app_to_launch_hint">Tap an app to launch • Long-press and drag out to remove</string>
     <string name="hint_long_press_settings">Long-press background for Settings</string>
     <string name="remove_from_group">Remove from group</string>
+    <string name="remove_from_launcher">Remove from launcher</string>
+    <string name="remove_from_launcher_message">Remove \"%1$s\" from this launcher?\n\nThis only removes its tile here. It does not uninstall the app from your device.</string>
+    <string name="removed_from_launcher">Removed \"%1$s\" from launcher</string>
     <string name="removed_from_group">Removed %1$s from \"%2$s\"</string>
     <string name="drag_out_to_remove_hint">Drag outside folder to remove</string>
     <string name="content_desc_group">Group icon</string>

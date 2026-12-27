@@ -39,13 +39,23 @@ class SelectionPersistenceTest {
     }
 
     @Test
-    fun `selection survives reboot simulation - preserved temporarily unavailable`() {
-        // When an app is uninstalled, its package should still be in prefs
-        // until user explicitly removes it
+    fun `selection preserved on query failure but cleaned when confirmed missing`() {
         val before = setOf("com.a", "com.b", "com.c")
-        val afterUninstall = before // prefs should still contain all
-        // Even if getLaunchableApps no longer returns com.b, selection should not auto-remove
-        assertEquals(before, afterUninstall)
-        assertTrue(afterUninstall.contains("com.b"))
+        // A transient query failure for com.b must not delete its entry.
+        val afterFailure = StaleEntryCleanup.removePackages(
+            before, emptyList(),
+            StaleEntryCleanup.confirmedMissingPackages(
+                listOf(AppAvailability.unknown("com.b"))
+            )
+        ).first
+        assertEquals(before, afterFailure)
+        // A conclusively-missing com.b (genuine uninstall) is removed.
+        val afterUninstall = StaleEntryCleanup.removePackages(
+            before, emptyList(),
+            StaleEntryCleanup.confirmedMissingPackages(
+                listOf(AppAvailability.missing("com.b"))
+            )
+        ).first
+        assertEquals(setOf("com.a", "com.c"), afterUninstall)
     }
 }

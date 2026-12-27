@@ -127,6 +127,7 @@ class MainActivity : AppCompatActivity() {
 
         adapter = MainAdapter(
             onAppClicked = { display -> launchApp(display) },
+            onAppLongClicked = { display -> showRemoveFromLauncherDialog(display) },
             onGroupClicked = { group, members, anchor -> openFolderOverlay(group, members, anchor) },
             onGroupLongClicked = { group -> showGroupOptions(group) },
             onAppDroppedOnto = { dragged, target -> handleDrop(dragged, target) },
@@ -290,13 +291,60 @@ class MainActivity : AppCompatActivity() {
 
     private fun showRemoveFromGroupDialog(display: SelectedAppDisplay, group: AppGroup) {
         AlertDialog.Builder(this)
-            .setTitle(getString(R.string.remove_from_group))
-            .setMessage("Remove \"${display.label}\" from \"${group.name}\" ?\n\nTip: You can also long-press and drag the app outside the folder — the folder will shrink back to its icon so you can place it in an available slot or back in the group (same drag interaction as creating groups).")
-            .setPositiveButton(getString(R.string.remove_from_group)) { _, _ ->
-                handleRemoveFromGroup(group.id, display.packageName)
+            .setTitle(display.label.ifBlank { display.packageName })
+            .setItems(
+                arrayOf(
+                    getString(R.string.remove_from_group),
+                    getString(R.string.remove_from_launcher)
+                )
+            ) { _, which ->
+                when (which) {
+                    0 -> handleRemoveFromGroup(group.id, display.packageName)
+                    1 -> removeFromLauncher(display)
+                }
             }
             .setNegativeButton(getString(R.string.cancel), null)
             .show()
+    }
+
+    /**
+     * Manual removal of a stale/unavailable entry (long-press its greyed-out
+     * tile). Only removes the entry from this launcher's selection and groups;
+     * it never uninstalls the app from the device.
+     */
+    private fun showRemoveFromLauncherDialog(display: SelectedAppDisplay) {
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.remove_from_launcher))
+            .setMessage(
+                getString(
+                    R.string.remove_from_launcher_message,
+                    display.label.ifBlank { display.packageName }
+                )
+            )
+            .setPositiveButton(getString(R.string.remove_from_launcher)) { _, _ ->
+                removeFromLauncher(display)
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
+    private fun removeFromLauncher(display: SelectedAppDisplay) {
+        prefsHelper.removeFromLauncher(display.packageName)
+        appRepository.invalidatePackage(display.packageName)
+        if (currentOpenGroup != null &&
+            prefsHelper.getGroups().none { it.id == currentOpenGroup?.id }
+        ) {
+            closeFolderOverlay()
+        }
+        Toast.makeText(
+            this,
+            getString(
+                R.string.removed_from_launcher,
+                display.label.ifBlank { display.packageName }
+            ),
+            Toast.LENGTH_SHORT
+        ).show()
+        refreshApps()
     }
 
     override fun onResume() {
@@ -413,47 +461,73 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Groups whose members were deselected dissolve here, as before.
-        val groups = prefsHelper.pruneGroupsOnSelectionChange(selected)
-        val signature = HomeState.selectionSignature(selected, groups)
+        var groups = prefsHelper.pruneGroupsOnSelectionChange(selected)
+        var signature = HomeState.selectionSignature(selected, groups)
 
         setLoading(true)
         val cached = appRepository.readCachedMetadata()
 
         executor.execute {
             val availability = LinkedHashMap<String, AppAvailability>()
-            try {
-                for (pkg in selected) {
-                    availability[pkg] = appRepository.queryAvailability(pkg)
+            for (pkg in selected) {
+                // Per-package isolation: one package's failure (already mapped to
+                // AppAvailability.unknown inside queryAvailability) must not stop
+                // the remaining selected apps from being processed.
+                availability[pkg] = try {
+                    appRepository.queryAvailability(pkg)
+                } catch (e: Exception) {
+                    AppAvailability.unknown(pkg)
                 }
-            } catch (e: Exception) {
-                // Keep whatever was collected; cached labels/placeholders cover the rest.
             }
+
+            // Stale-entry cleanup reuses exactly the availability results above —
+            // no second package scan, no extra PackageManager queries. Only
+            // conclusively-missing packages are removed; disabled apps and
+            // transient query failures keep their entries. The first frame was
+            // already painted from cache, so this never delays initial display.
+            val confirmedMissing = StaleEntryCleanup.confirmedMissingPackages(availability.values)
+            var effectiveSelected = selected
+            if (confirmedMissing.isNotEmpty()) {
+                effectiveSelected = prefsHelper.removePackagesFromSelection(confirmedMissing)
+                for (pkg in confirmedMissing) appRepository.invalidatePackage(pkg)
+                groups = prefsHelper.pruneGroupsOnSelectionChange(effectiveSelected)
+                signature = HomeState.selectionSignature(effectiveSelected, groups)
+            }
+
             try {
                 appRepository.rememberAvailability(availability.values)
-                appRepository.pruneMetadataCache(selected)
+                appRepository.pruneMetadataCache(effectiveSelected)
             } catch (e: Exception) {
                 // Cache problems must never break rendering.
             }
 
             val displays = AppRepository.buildSelectedDisplays(
-                selectedPackages = selected,
+                selectedPackages = effectiveSelected,
                 cachedMetadata = cached,
                 availability = availability,
                 iconLookup = { pkg -> appRepository.getCachedIcon(pkg) }
             )
             val items = PrefsHelper.buildDisplayItems(displays, groups)
+            val paintedSignature = signature
+            val paintedGroups = groups
 
             postUi {
-                val stillCurrent = currentSignature() == signature
+                val stillCurrent = currentSignature() == paintedSignature
                 if (stillCurrent) {
-                    showGrid(items)
-                    updateOpenFolder(displays, groups)
+                    if (effectiveSelected.isEmpty()) {
+                        // Cleanup removed the last entry: genuine empty state.
+                        showEmptyState()
+                        if (currentOpenGroup != null) closeFolderOverlay()
+                    } else {
+                        showGrid(items)
+                        updateOpenFolder(displays, paintedGroups)
+                    }
                     setLoading(false)
                     loadIconsProgressively(displays)
                 }
                 // Outdated results are discarded (not painted) and only the newest
                 // state is rendered by the coalesced follow-up refresh.
-                completeRefresh(token, signature, stillCurrent)
+                completeRefresh(token, paintedSignature, stillCurrent)
             }
         }
     }
@@ -510,8 +584,17 @@ class MainActivity : AppCompatActivity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val packageName = intent?.data?.schemeSpecificPart ?: return
             // Ignore everything unrelated to the selection: this keeps unrelated
-            // installs/updates from triggering home-screen refresh storms.
+            // installs/updates from triggering home-screen refresh storms. It
+            // also deduplicates uninstall handling — once the entry is removed,
+            // a repeat broadcast for the same package is ignored here.
             if (!prefsHelper.isSelected(packageName)) return
+            val replacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+            if (StaleEntryCleanup.isGenuineUninstall(intent.action, replacing)) {
+                // Genuine uninstall while running: drop the stale entry (and
+                // prune its group) immediately. An update/replacement
+                // (EXTRA_REPLACING=true) falls through and keeps the selection.
+                prefsHelper.removeFromLauncher(packageName)
+            }
             appRepository.invalidatePackage(packageName)
             packagesChangedFlag = true
             if (isResumed) {

@@ -80,7 +80,12 @@ class FolderContentAdapter(
 
             itemView.setOnLongClickListener { v ->
                 val gid = currentGroupId
-                if (gid != null) {
+                if (!item.isAvailable && onAppLongClicked != null) {
+                    // Stale/unavailable member: offer remove-from-group /
+                    // remove-from-launcher instead of drag-out.
+                    onAppLongClicked.invoke(item)
+                    true
+                } else if (gid != null) {
                     val clip = ClipData.newPlainText("group_member", "remove:$gid:${item.packageName}")
                     val shadow = View.DragShadowBuilder(v)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
