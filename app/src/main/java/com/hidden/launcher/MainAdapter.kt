@@ -18,6 +18,7 @@ import com.google.android.material.card.MaterialCardView
 
 class MainAdapter(
     private val onAppClicked: (SelectedAppDisplay) -> Unit,
+    private val onAppLongClicked: (SelectedAppDisplay) -> Unit = {},
     private val onGroupClicked: (AppGroup, List<SelectedAppDisplay>, View) -> Unit,
     private val onGroupLongClicked: (AppGroup) -> Unit,
     private val onAppDroppedOnto: (dragged: MainItem, target: MainItem) -> Unit,
@@ -197,6 +198,12 @@ class MainAdapter(
             }
 
             itemView.setOnLongClickListener { v ->
+                if (!app.isAvailable) {
+                    // Stale/unavailable tile: long-press offers manual removal
+                    // instead of drag-to-group (grouping a missing app is useless).
+                    onAppLongClicked(app)
+                    return@setOnLongClickListener true
+                }
                 val identifier = item.identifier()
                 val clip = ClipData.newPlainText("app", identifier)
                 val shadow = View.DragShadowBuilder(v)

@@ -135,7 +135,9 @@ class AppRepository(
                 packageManager.getPackageInfo(packageName, 0)
             }
             val appInfo = pkgInfo.applicationInfo
-                ?: return AppAvailability.missing(packageName)
+                // Package exists but has no ApplicationInfo: inconclusive, so
+                // preserve the entry rather than treating it as uninstalled.
+                ?: return AppAvailability.unknown(packageName)
             val label = try {
                 packageManager.getApplicationLabel(appInfo)?.toString()
             } catch (e: Exception) {
@@ -172,9 +174,15 @@ class AppRepository(
                 lastUpdateTime = pkgInfo.lastUpdateTime
             )
         } catch (e: PackageManager.NameNotFoundException) {
-            AppAvailability.missing(packageName)
+            // The only conclusive proof of uninstallation.
+            launchIntents.remove(packageName)
+            knownUnlaunchable.add(packageName)
+            StaleEntryCleanup.availabilityForQueryFailure(packageName, nameNotFound = true)
         } catch (e: Exception) {
-            AppAvailability.missing(packageName)
+            // SecurityException / transient / unexpected: not proof of
+            // uninstallation. Preserve the entry (and its caches) for a
+            // later refresh instead of deleting it.
+            StaleEntryCleanup.availabilityForQueryFailure(packageName, nameNotFound = false)
         }
     }
 
@@ -186,10 +194,12 @@ class AppRepository(
         val cache = metadataCache ?: return
         val fresh = ArrayList<CachedAppMeta>(results.size)
         for (result in results) {
-            if (result.installed) {
-                cache.entryFor(result, now)?.let { fresh.add(it) }
-            } else {
-                cache.invalidate(result.packageName)
+            when {
+                result.installed -> cache.entryFor(result, now)?.let { fresh.add(it) }
+                // Only a conclusively-missing package loses its cached metadata;
+                // a transient query failure keeps it for the next paint.
+                result.confirmedMissing -> cache.invalidate(result.packageName)
+                else -> Unit // queryFailed: preserve cached metadata
             }
         }
         cache.putAll(fresh)
@@ -317,8 +327,10 @@ class AppRepository(
          * and optimistic first paint, never to declare a package available.
          *
          * Selected packages that are not in [availability] produce placeholder/skeleton
-         * tiles (or cached labels) instead of disappearing, and missing packages stay
-         * in the list marked unavailable so selections are never silently dropped.
+         * tiles (or cached labels) instead of disappearing. Callers remove
+         * conclusively-missing packages from the selection before building displays
+         * (see StaleEntryCleanup); anything still passed in here — disabled apps,
+         * transient query failures — stays visible, marked unavailable.
          */
         fun buildSelectedDisplays(
             selectedPackages: Set<String>,
@@ -358,7 +370,15 @@ class AppRepository(
                             )
                         }
                     }
-                    !live.installed -> SelectedAppDisplay(pkg, pkg, icon, false, false)
+                    !live.installed -> SelectedAppDisplay(
+                        // Keep the cached label for a transient query failure so the
+                        // preserved tile stays recognisable (and manually removable).
+                        packageName = pkg,
+                        label = if (live.queryFailed) cached?.label ?: pkg else pkg,
+                        icon = icon,
+                        isAvailable = false,
+                        launchable = false
+                    )
                     else -> {
                         val label = live.label?.takeIf { it.isNotBlank() }
                             ?: cached?.label

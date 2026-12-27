@@ -10,7 +10,7 @@ Minimal, lightweight custom app launcher for Android 11–14 (API 30–34), desi
 - **Persists selection** via `SharedPreferences` across restarts and reboots (no DB).
 - **Compact responsive grid** (3–5 columns depending on screen width) — tap to launch.
 - **Grouped folders with polished UI**: long-press an app and drag it onto another — creates a named group. **Closed folder (home screen):** icon-sized rounded/circular `MaterialCardView` container showing a mini-preview of 2–4 app icons (optionally up to 9) arranged in a balanced grid (2×2 for 2–4, 3×3 for 5–9), with folder name below — acts as a single tappable home-screen item (tap **anywhere** on icon/preview/label to open). **Tap → open:** triggers an animated expansion from the folder icon’s position (circular reveal) into a focused overlay with dimmed/blurred background. **Open folder view:** apps laid out in a scrollable grid (3 columns on phones, 4 on tablets, configurable to 3×3/4×4/5×5) with full-sized icons+labels on a customizable popup card panel (rounded 20dp, elevation 8dp); optional “large folder” pattern noted for future direct-on-home reveal. Drag app onto group / group onto app / group onto group to add/merge; long-press group to rename/delete/ungroup. **Remove from group:** while open, long-press an app inside the folder and drag it outside (onto dimmed background) — same drag interaction as creation — to remove; alternatively long-press shows “Remove from group” dialog; groups with ≤1 member dissolve to individual tiles.
-- **Graceful handling** of uninstalled/disabled/non-launchable apps (greyed-out, toast, no crash).
+- **Stale-entry cleanup**: uninstalled apps are removed from the selection automatically (see [Removing apps / stale entries](#removing-apps--stale-entries)); disabled/non-launchable apps stay greyed-out with a toast, no crash.
 - **Discreet settings access**: overflow menu (⋮ → Settings), button in empty state, and long-press on background.
 - **Keymapper-ready**: stable `MAIN/LAUNCHER` component, no root/service required.
 - **Offline, no permissions**, no background services, no analytics, minimal APK.
@@ -46,6 +46,14 @@ Minimal, lightweight custom app launcher for Android 11–14 (API 30–34), desi
 10. If a grouped app is deselected in picker, it is automatically removed from its group; groups with <2 members are dissolved back to individuals (preserves selection, no data loss).
 
 Groups are stored in `SharedPreferences` as JSON (`app_groups`) and survive reboots.
+
+## Removing apps / stale entries
+
+- **Manual removal**: long-press a greyed-out “unavailable” tile (on the home grid, or inside an open folder) and choose **Remove from launcher**. This only removes the entry from this launcher's selection and groups — it never uninstalls the app from your device. Installed apps can also be deselected any time in Settings (⋮ → Settings → uncheck → Save).
+- **Uninstall while the launcher is running**: a genuine uninstall (`ACTION_PACKAGE_REMOVED` without `EXTRA_REPLACING`) removes the entry and prunes its group immediately, no restart needed. An app update/replacement (`EXTRA_REPLACING=true`) keeps the selection.
+- **Uninstall while the launcher was not running**: the next normal refresh removes packages it conclusively confirms are no longer installed (`NameNotFoundException`), reusing the availability checks that refresh already performs — no extra package scan and no delay to the first frame, which still paints from cache.
+- **Temporary failures never delete entries**: `SecurityException`, transient errors, and installed-but-disabled apps keep their tiles (greyed out, manually removable) until a later refresh succeeds.
+- Group cleanup is identical for manual and automatic removal: removing one member of a three-app group leaves the other two grouped; removing one from a two-app group dissolves it and the survivor becomes a standalone tile.
 
 ## Permissions
 
@@ -187,7 +195,7 @@ Download APKs from **Actions → latest run → Artifacts**.
 - **Selected-only loading**: the home screen never enumerates installed packages. It asks PackageManager only about the selected packages (`getPackageInfo`/`getApplicationLabel`/`getLaunchIntentForPackage`, plus one icon load each) on a background executor; the picker is the only screen that enumerates all launchable apps. Resolved launch intents are cached and invalidated with the rest of the package caches, so tapping a tile does not hit PackageManager on the UI thread.
 - **Persistent metadata cache**: `AppMetadataCache` keeps a tiny JSON record (label, enabled flag, versionCode, lastUpdateTime) per selected package in `SharedPreferences`. It gives real names on the first frame and is invalidated on package add/remove/change/replace and whenever a refresh sees a new version/update stamp. It is *never* used as an availability source: availability is always re-read live, and it is pruned to the current selection (max 200 entries).
 - **Refresh coordination**: `RefreshScheduler` allows one refresh at a time, coalesces bursts into a single follow-up, discards outdated results (token + selection signature) and skips refreshing when returning from a launched app if nothing changed. Returning from Settings or a package-change broadcast still refreshes.
-- **Package changes**: a dynamic (in-process only) receiver for `PACKAGE_ADDED/REMOVED/CHANGED/REPLACED` registered in `onCreate`/`onDestroy`; broadcasts for packages outside the selection are ignored. No manifest receiver, no service, no polling, no permissions.
+- **Package changes**: a dynamic (in-process only) receiver for `PACKAGE_ADDED/REMOVED/CHANGED/REPLACED` registered in `onCreate`/`onDestroy`; broadcasts for packages outside the selection are ignored. A genuine uninstall (`PACKAGE_REMOVED` with `EXTRA_REPLACING=false`) removes the entry via `PrefsHelper.removeFromLauncher()`; replacements keep it. The normal refresh additionally drops packages its existing availability queries conclusively confirm missing (`StaleEntryCleanup`), so no extra scan/polling/service is introduced. No manifest receiver, no permissions.
 - **No background work**: no `Service`, no manifest `BroadcastReceiver`, no `WorkManager`, no polling. Battery impact negligible.
 - **Offline**: No network permissions, no ads/analytics.
 
@@ -214,7 +222,7 @@ zero permissions and no background service.
 ### Behaviour guarantees kept
 
 - Selected-app-only restriction, selection persistence and group/folder behaviour are untouched.
-- Uninstalled/disabled apps stay in the grid (greyed out, “unavailable”) and never crash or disappear silently.
+- Confirmed-uninstalled apps are removed from the selection (genuine-uninstall broadcast while running, otherwise the next normal refresh); disabled apps and transient package-query failures stay in the grid greyed out (“unavailable”), manually removable by long-press, and never crash.
 - Empty selections still show the “choose apps” empty state — but only when the selection truly is empty.
 - Availability is always re-checked live; the persistent cache can never make a removed/disabled app look launchable.
 - Android 11–14 compatibility, `<queries>` package visibility, offline operation, zero extra permissions.
@@ -284,10 +292,11 @@ gradle/wrapper/
 ## Testing
 
 - `PrefsHelperTest`: filtering to selected only, empty state, no fallback.
-- `AppRepositoryTest`: uninstalled/disabled handling, preserves selections.
+- `AppRepositoryTest`: uninstalled/disabled display handling.
 - `SelectionPersistenceTest`: round-trip, duplicates, survive reboot.
 - `GroupTest`: buildDisplayItems grouping, sorting, JSON round-trip, pruning, groupingAction (create/add/merge), identifier format, drag-to-group creation.
-- `HomeLoadingTest`: empty selection is `EMPTY` (not loading), non-empty selection is `LOADING` (never the empty state), cached metadata paints labelled tiles instantly, unknown packages become placeholders, placeholders are replaced once metadata arrives, only selected packages are resolved/looked up, uninstalled/disabled packages stay visible but unavailable, stale cache can never fake availability, selection signature changes with selection/groups.
+- `HomeLoadingTest`: empty selection is `EMPTY` (not loading), non-empty selection is `LOADING` (never the empty state), cached metadata paints labelled tiles instantly, unknown packages become placeholders, placeholders are replaced once metadata arrives, only selected packages are resolved/looked up, missing/disabled packages render unavailable, stale cache can never fake availability, selection signature changes with selection/groups.
+- `StaleEntryCleanupTest`: genuine uninstall removes the entry, replacement/update preserves it, confirmed-missing packages are removed from refresh results, transient/security query failures and disabled apps preserve the selection, one package's failure doesn't block others, manual removal works for a missing package, and group integrity (3→2 grouped, 2→dissolved standalone, unrelated groups untouched, manual = automatic).
 - `RefreshSchedulerTest`: one refresh at a time, coalescing of rapid/overlapping requests, stale result/completion discarding, resume skipped when nothing changed, resume runs after selection or package changes, settings-return behaviour, coalesced package change not lost.
 - `AppMetadataCacheTest`: persistence across instances, invalidation of a single package, pruning to the selection, max-entry bounding, freshness detection on version/update-stamp changes, malformed/blank JSON, lossless encode/decode, no writes when nothing changes.
 
@@ -300,7 +309,7 @@ Manual on-device checks recommended (no emulator in CI):
 - Select/deselect persists after force-stop and reboot.
 - Main shows only selected, empty state otherwise.
 - Drag app onto app → prompt → folder appears; tap → members launch; add/merge/rename/ungroup work.
-- Uninstall grouped app → group updates, eventually dissolves.
+- Uninstall a selected app (launcher running and not running) → its tile disappears on the next refresh; group updates/dissolves. Update an app → tile stays. Long-press a greyed-out tile → Remove from launcher works.
 - Launch via Keymapper trigger.
 - Signed APK installs over debug after uninstall.
 

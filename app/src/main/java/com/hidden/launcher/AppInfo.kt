@@ -51,6 +51,14 @@ data class CachedAppMeta(
 
 /**
  * Result of a live PackageManager availability check for a single package.
+ *
+ * [confirmedMissing] is true only when the check conclusively proved the
+ * package is no longer installed (NameNotFoundException) — that is the only
+ * result allowed to remove a selected entry automatically. [queryFailed]
+ * marks a transient/unknown failure (e.g. SecurityException): the entry is
+ * preserved and simply shown unavailable until a later refresh succeeds.
+ * Installed-but-disabled apps have installed=true, enabled=false and are
+ * likewise preserved.
  */
 data class AppAvailability(
     val packageName: String,
@@ -59,12 +67,25 @@ data class AppAvailability(
     val launchable: Boolean,
     val label: String? = null,
     val versionCode: Long = -1L,
-    val lastUpdateTime: Long = -1L
+    val lastUpdateTime: Long = -1L,
+    val confirmedMissing: Boolean = false,
+    val queryFailed: Boolean = false
 ) {
     val isUsable: Boolean get() = installed && enabled
 
     companion object {
+        /** Conclusively no longer installed; safe to drop from the selection. */
         fun missing(packageName: String): AppAvailability =
-            AppAvailability(packageName = packageName, installed = false, enabled = false, launchable = false)
+            AppAvailability(
+                packageName = packageName, installed = false, enabled = false,
+                launchable = false, confirmedMissing = true
+            )
+
+        /** Query failed for a non-conclusive reason; never auto-delete. */
+        fun unknown(packageName: String): AppAvailability =
+            AppAvailability(
+                packageName = packageName, installed = false, enabled = false,
+                launchable = false, queryFailed = true
+            )
     }
 }

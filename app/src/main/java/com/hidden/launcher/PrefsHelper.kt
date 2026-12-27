@@ -41,6 +41,29 @@ class PrefsHelper(context: Context) {
         setSelectedPackages(current)
     }
 
+    /**
+     * Remove packages from the launcher selection and clean up groups to match
+     * (groups of two dissolve, larger groups keep their remaining members).
+     * This only edits this launcher's saved selection — it never uninstalls
+     * anything from the device. Shared by the uninstall broadcast, the normal
+     * refresh cleanup, and manual removal so all three behave identically.
+     * Returns the remaining selection. No writes happen if nothing was selected.
+     */
+    fun removePackagesFromSelection(packages: Set<String>): Set<String> {
+        val current = getSelectedPackages()
+        if (packages.none { it in current }) return current
+        val groups = getGroups()
+        val (remaining, prunedGroups) =
+            StaleEntryCleanup.removePackages(current, groups, packages)
+        setSelectedPackages(remaining)
+        if (prunedGroups != groups) setGroups(prunedGroups)
+        return remaining
+    }
+
+    /** Manual "Remove from launcher" for a single entry. See above. */
+    fun removeFromLauncher(packageName: String): Set<String> =
+        removePackagesFromSelection(setOf(packageName))
+
     // --- Groups ---
 
     fun getGroups(): List<AppGroup> {
@@ -129,14 +152,7 @@ class PrefsHelper(context: Context) {
      */
     fun pruneGroupsOnSelectionChange(selected: Set<String>): List<AppGroup> {
         val groups = getGroups()
-        val pruned = groups.mapNotNull { g ->
-            val remaining = g.packageNames.filter { it in selected }
-            when {
-                remaining.isEmpty() -> null
-                remaining.size == 1 -> null // dissolve single-member groups - show as individual
-                else -> g.copy(packageNames = remaining)
-            }
-        }
+        val pruned = pruneGroups(groups, selected)
         // Only persist if changed
         if (pruned != groups) setGroups(pruned)
         return pruned
@@ -180,6 +196,21 @@ class PrefsHelper(context: Context) {
         /**
          * Pure logic helpers that can be unit tested without Android.
          */
+
+        /**
+         * Pure group pruning: drop members that are no longer selected, dissolve
+         * groups left with fewer than two members (the survivor shows as a
+         * standalone tile), leave unrelated groups untouched.
+         */
+        fun pruneGroups(groups: List<AppGroup>, selected: Set<String>): List<AppGroup> =
+            groups.mapNotNull { g ->
+                val remaining = g.packageNames.filter { it in selected }
+                when {
+                    remaining.size <= 1 -> null // empty or single-member: dissolve
+                    remaining == g.packageNames -> g
+                    else -> g.copy(packageNames = remaining)
+                }
+            }
 
         // Filter list to only selected packages - never expose unselected
         fun filterToSelected(allApps: List<AppInfo>, selected: Set<String>): List<AppInfo> {

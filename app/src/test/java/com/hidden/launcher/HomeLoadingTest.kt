@@ -145,7 +145,11 @@ class HomeLoadingTest {
     // ---- Missing / uninstalled / disabled packages ----
 
     @Test
-    fun `uninstalled app stays visible and is marked unavailable`() {
+    fun `missing app passed to display builder is marked unavailable`() {
+        // The refresh removes confirmed-missing packages from the selection
+        // before building displays (see StaleEntryCleanupTest); the builder
+        // itself still renders anything it is given as unavailable rather
+        // than crashing or faking availability.
         val displays = AppRepository.buildSelectedDisplays(
             selectedPackages = setOf("com.gone"),
             cachedMetadata = mapOf("com.gone" to cached("com.gone", "Gone")),
@@ -157,7 +161,6 @@ class HomeLoadingTest {
         assertFalse(display.isAvailable)
         assertFalse(display.launchable)
         assertFalse(display.isPlaceholder)
-        // Selection is preserved, never silently dropped.
         assertEquals(1, displays.size)
     }
 
