@@ -67,4 +67,12 @@
     <string name="sort_groups_first">Groups first, then A–Z</string>
     <string name="sort_alphabetical">A–Z (groups and apps mixed)</string>
     <string name="sort_recent">Recently launched first</string>
+    <string name="backup_title">Backup</string>
+    <string name="backup_export">Export backup (JSON)</string>
+    <string name="backup_import">Import backup</string>
+    <string name="backup_exported">Backup exported</string>
+    <string name="backup_imported">Backup imported</string>
+    <string name="backup_failed">Backup failed</string>
+    <string name="backup_invalid">That file is not a valid Hidden Launcher backup.</string>
+    <string name="backup_import_message">Replace the current selection and groups with this backup?\n\n%1$d selected app(s), %2$d group(s). Display and sort settings are included.</string>
 </resources>

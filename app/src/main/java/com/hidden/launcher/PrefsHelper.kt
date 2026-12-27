@@ -114,6 +114,25 @@ class PrefsHelper(context: Context) {
         prefs.edit().putString(KEY_LAST_LAUNCHED, obj.toString()).apply()
     }
 
+    // --- Backup ---
+
+    fun currentBackup(): Backup.Data = Backup.Data(
+        selectedPackages = getSelectedPackages(),
+        groups = getGroups(),
+        sortMode = getSortMode(),
+        gridColumns = getGridColumns(),
+        showLabels = getShowLabels()
+    )
+
+    /** Replace selection, groups and settings with a decoded backup. */
+    fun applyBackup(data: Backup.Data) {
+        setSelectedPackages(data.selectedPackages)
+        setGroups(data.groups)
+        setSortMode(data.sortMode)
+        setGridColumns(data.gridColumns)
+        setShowLabels(data.showLabels)
+    }
+
     // --- Groups ---
 
     fun getGroups(): List<AppGroup> {

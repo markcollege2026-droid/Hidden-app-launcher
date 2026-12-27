@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
+import android.net.Uri
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Bundle
@@ -31,6 +32,7 @@ import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.ContextCompat
@@ -88,6 +90,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var folderContentAdapter: FolderContentAdapter
 
     private var currentItems: List<MainItem> = emptyList()
+
+    // Backup export/import via the system file picker: no storage permission.
+    private val exportBackupLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            if (uri != null) writeBackup(uri)
+        }
+    private val importBackupLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) readBackup(uri)
+        }
     /** Unfiltered grid items; [currentItems] is what search currently shows. */
     private var allItems: List<MainItem> = emptyList()
     private var currentOpenGroup: AppGroup? = null
@@ -998,6 +1010,90 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showBackupDialog() {
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.backup_title))
+            .setItems(
+                arrayOf(
+                    getString(R.string.backup_export),
+                    getString(R.string.backup_import)
+                )
+            ) { _, which ->
+                when (which) {
+                    0 -> exportBackupLauncher.launch("hidden-launcher-backup.json")
+                    1 -> importBackupLauncher.launch(arrayOf("application/json", "text/plain"))
+                }
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
+    private fun writeBackup(uri: Uri) {
+        val json = Backup.encode(prefsHelper.currentBackup())
+        val executor = refreshExecutor ?: return
+        executor.execute {
+            val ok = try {
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                } != null
+            } catch (e: Exception) {
+                false
+            }
+            postUi {
+                Toast.makeText(
+                    this,
+                    getString(if (ok) R.string.backup_exported else R.string.backup_failed),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    private fun readBackup(uri: Uri) {
+        val executor = refreshExecutor ?: return
+        executor.execute {
+            val text = try {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    // Backups are tiny; refuse anything absurd.
+                    val bytes = input.readBytes()
+                    if (bytes.size > 1_000_000) null else String(bytes, Charsets.UTF_8)
+                }
+            } catch (e: Exception) {
+                null
+            }
+            val data = text?.let { Backup.decode(it) }
+            postUi {
+                if (data == null) {
+                    Toast.makeText(this, R.string.backup_invalid, Toast.LENGTH_LONG).show()
+                } else {
+                    confirmImport(data)
+                }
+            }
+        }
+    }
+
+    private fun confirmImport(data: Backup.Data) {
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.backup_import))
+            .setMessage(
+                getString(
+                    R.string.backup_import_message,
+                    data.selectedPackages.size, data.groups.size
+                )
+            )
+            .setPositiveButton(getString(R.string.backup_import)) { _, _ ->
+                prefsHelper.applyBackup(data)
+                (recyclerView.layoutManager as? GridLayoutManager)?.spanCount =
+                    PrefsHelper.resolveSpanCount(data.gridColumns, calculateSpanCount())
+                adapter.showLabels = data.showLabels
+                folderContentAdapter.showLabels = data.showLabels
+                Toast.makeText(this, R.string.backup_imported, Toast.LENGTH_SHORT).show()
+                refreshApps()
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
     private fun openSettings() {
         awaitingSettingsResult = true
         val intent = Intent(this, AppPickerActivity::class.java)
@@ -1013,6 +1109,10 @@ class MainActivity : AppCompatActivity() {
         return when (item.itemId) {
             R.id.action_search -> {
                 toggleSearch()
+                true
+            }
+            R.id.action_backup -> {
+                showBackupDialog()
                 true
             }
             R.id.action_sort -> {

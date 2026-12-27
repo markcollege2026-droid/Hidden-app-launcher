@@ -18,6 +18,11 @@
         android:title="@string/display_settings"
         app:showAsAction="never" />
     <item
+        android:id="@+id/action_backup"
+        android:orderInCategory="60"
+        android:title="@string/backup_title"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_settings"
         android:orderInCategory="100"
         android:title="@string/settings"
