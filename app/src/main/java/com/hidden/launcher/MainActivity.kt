@@ -24,7 +24,11 @@ import android.view.ViewAnimationUtils
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.CheckBox
 import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -154,8 +158,13 @@ class MainActivity : AppCompatActivity() {
             onRemoveFromGroupDropped = { groupId, pkg, target -> handleRemoveDropOnTarget(groupId, pkg, target) }
         )
 
-        recyclerView.layoutManager = GridLayoutManager(this, calculateSpanCount())
+        recyclerView.layoutManager = GridLayoutManager(
+            this,
+            PrefsHelper.resolveSpanCount(prefsHelper.getGridColumns(), calculateSpanCount())
+        )
         recyclerView.adapter = adapter
+        adapter.showLabels = prefsHelper.getShowLabels()
+        folderContentAdapter.showLabels = prefsHelper.getShowLabels()
 
         // Enable dropping removed group member onto empty slots (available slot) or back onto group
         setupMainGridDropForRemove()
@@ -917,6 +926,53 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * Display settings: grid columns (auto or fixed 3/4/5) and label
+     * visibility. Applied immediately; persisted in SharedPreferences.
+     * No refresh or PackageManager work involved.
+     */
+    private fun showDisplaySettingsDialog() {
+        val columnOptions = listOf(
+            0 to getString(R.string.columns_auto),
+            3 to getString(R.string.columns_fixed, 3),
+            4 to getString(R.string.columns_fixed, 4),
+            5 to getString(R.string.columns_fixed, 5)
+        )
+        val radioGroup = RadioGroup(this)
+        val current = prefsHelper.getGridColumns()
+        columnOptions.forEachIndexed { index, (value, label) ->
+            radioGroup.addView(RadioButton(this).apply {
+                id = index
+                text = label
+                isChecked = value == current
+            })
+        }
+        val labelsCheck = CheckBox(this).apply {
+            text = getString(R.string.show_labels)
+            isChecked = prefsHelper.getShowLabels()
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 8)
+            addView(radioGroup)
+            addView(labelsCheck)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.display_settings))
+            .setView(container)
+            .setPositiveButton(getString(R.string.ok)) { _, _ ->
+                val chosen = columnOptions.getOrNull(radioGroup.checkedRadioButtonId)?.first ?: 0
+                prefsHelper.setGridColumns(chosen)
+                prefsHelper.setShowLabels(labelsCheck.isChecked)
+                (recyclerView.layoutManager as? GridLayoutManager)?.spanCount =
+                    PrefsHelper.resolveSpanCount(chosen, calculateSpanCount())
+                adapter.showLabels = labelsCheck.isChecked
+                folderContentAdapter.showLabels = labelsCheck.isChecked
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
     private fun openSettings() {
         awaitingSettingsResult = true
         val intent = Intent(this, AppPickerActivity::class.java)
@@ -932,6 +988,10 @@ class MainActivity : AppCompatActivity() {
         return when (item.itemId) {
             R.id.action_search -> {
                 toggleSearch()
+                true
+            }
+            R.id.action_display -> {
+                showDisplaySettingsDialog()
                 true
             }
             R.id.action_settings -> {

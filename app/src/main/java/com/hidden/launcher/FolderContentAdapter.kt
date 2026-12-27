@@ -21,6 +21,15 @@ class FolderContentAdapter(
 ) : RecyclerView.Adapter<FolderContentAdapter.ViewHolder>() {
 
     private var items: List<SelectedAppDisplay> = emptyList()
+
+    /** Mirrors the home grid's label visibility setting. */
+    var showLabels: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyDataSetChanged()
+            }
+        }
     private var currentGroupId: String? = null
     private val iconOverrides = mutableMapOf<String, Drawable>()
 
@@ -56,6 +65,7 @@ class FolderContentAdapter(
 
         fun bind(item: SelectedAppDisplay) {
             labelView.text = item.label
+            labelView.visibility = if (showLabels) View.VISIBLE else View.GONE
             val icon = if (item.isPlaceholder) null else iconOverrides[item.packageName] ?: item.icon
             if (icon != null) {
                 iconView.setImageDrawable(icon)

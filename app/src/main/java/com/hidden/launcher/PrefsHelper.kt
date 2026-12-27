@@ -64,6 +64,21 @@ class PrefsHelper(context: Context) {
     fun removeFromLauncher(packageName: String): Set<String> =
         removePackagesFromSelection(setOf(packageName))
 
+    // --- Display settings ---
+
+    /** 0 = auto (by screen width), otherwise a fixed column count. */
+    fun getGridColumns(): Int = prefs.getInt(KEY_GRID_COLUMNS, 0)
+
+    fun setGridColumns(columns: Int) {
+        prefs.edit().putInt(KEY_GRID_COLUMNS, columns).apply()
+    }
+
+    fun getShowLabels(): Boolean = prefs.getBoolean(KEY_SHOW_LABELS, true)
+
+    fun setShowLabels(show: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_LABELS, show).apply()
+    }
+
     // --- Groups ---
 
     fun getGroups(): List<AppGroup> {
@@ -192,6 +207,15 @@ class PrefsHelper(context: Context) {
         const val PREFS_NAME = "hidden_launcher_prefs"
         const val KEY_SELECTED = "selected_packages"
         const val KEY_GROUPS = "app_groups"
+        const val KEY_GRID_COLUMNS = "grid_columns"
+        const val KEY_SHOW_LABELS = "show_labels"
+
+        /**
+         * Resolve the home grid span: an explicit user choice (clamped to a
+         * sane 2..6) wins; 0/auto falls back to the width-based default.
+         */
+        fun resolveSpanCount(userColumns: Int, autoColumns: Int): Int =
+            if (userColumns in 2..6) userColumns else autoColumns
 
         /**
          * Pure logic helpers that can be unit tested without Android.

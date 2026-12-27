@@ -27,6 +27,15 @@ class MainAdapter(
 
     private var items: List<MainItem> = emptyList()
 
+    /** When false, tile/folder labels are hidden (icons only). */
+    var showLabels: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyDataSetChanged()
+            }
+        }
+
     /**
      * Icons that arrived after the list was rendered (progressive icon loading).
      * Cleared lazily by [submitList] so a refresh keeps icons that are still valid.
@@ -182,6 +191,7 @@ class MainAdapter(
                 return
             }
             labelView.text = app.label
+            labelView.visibility = if (showLabels) View.VISIBLE else View.GONE
             bindIcon(app)
 
             if (!app.isAvailable || !app.launchable) {
@@ -242,6 +252,7 @@ class MainAdapter(
             val group = item.group
             val members = item.memberDisplays
             labelView.text = group.name
+            labelView.visibility = if (showLabels) View.VISIBLE else View.GONE
             buildPreview(members)
             // Make entire grouped item tappable anywhere — folder icon, preview, label
             val openClick = View.OnClickListener {

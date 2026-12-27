@@ -59,4 +59,8 @@
     <string name="search_home_hint">Search selected apps…</string>
     <string name="close_search">Close search</string>
     <string name="no_search_results">No selected apps match your search.</string>
+    <string name="display_settings">Display</string>
+    <string name="columns_auto">Columns: Auto (by screen width)</string>
+    <string name="columns_fixed">Columns: %1$d</string>
+    <string name="show_labels">Show app labels</string>
 </resources>
