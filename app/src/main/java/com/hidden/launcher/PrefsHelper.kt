@@ -88,6 +88,24 @@ class PrefsHelper(context: Context) {
         prefs.edit().putString(KEY_SORT_MODE, mode.name).apply()
     }
 
+    /** Manual home order: item identifiers ("app:<pkg>" / "group:<id>"). */
+    fun getHomeOrder(): List<String> {
+        val json = prefs.getString(KEY_HOME_ORDER, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(json)
+            (0 until arr.length()).map { arr.getString(it) }
+                .filter { it.isNotBlank() }.distinct()
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    fun setHomeOrder(order: List<String>) {
+        val arr = JSONArray()
+        order.distinct().forEach { arr.put(it) }
+        prefs.edit().putString(KEY_HOME_ORDER, arr.toString()).apply()
+    }
+
     /** Package -> last launch time (epoch millis), only for selected apps. */
     fun getLastLaunched(): Map<String, Long> {
         val json = prefs.getString(KEY_LAST_LAUNCHED, null) ?: return emptyMap()
@@ -155,7 +173,8 @@ class PrefsHelper(context: Context) {
         sortMode = getSortMode(),
         gridColumns = getGridColumns(),
         showLabels = getShowLabels(),
-        customLabels = getCustomLabels()
+        customLabels = getCustomLabels(),
+        homeOrder = getHomeOrder()
     )
 
     /** Replace selection, groups and settings with a decoded backup. */
@@ -166,6 +185,7 @@ class PrefsHelper(context: Context) {
         setGridColumns(data.gridColumns)
         setShowLabels(data.showLabels)
         setCustomLabels(data.customLabels)
+        setHomeOrder(data.homeOrder)
     }
 
     // --- Groups ---
@@ -301,6 +321,7 @@ class PrefsHelper(context: Context) {
         const val KEY_SORT_MODE = "sort_mode"
         const val KEY_LAST_LAUNCHED = "last_launched"
         const val KEY_CUSTOM_LABELS = "custom_labels"
+        const val KEY_HOME_ORDER = "home_order"
 
         /**
          * Apply custom label overrides to resolved displays. Pure; used for
@@ -369,7 +390,8 @@ class PrefsHelper(context: Context) {
             selectedDisplays: List<SelectedAppDisplay>,
             groups: List<AppGroup>,
             sortMode: SortMode = SortMode.GROUPS_FIRST,
-            lastLaunched: Map<String, Long> = emptyMap()
+            lastLaunched: Map<String, Long> = emptyMap(),
+            manualOrder: List<String> = emptyList()
         ): List<MainItem> {
             val displayMap = selectedDisplays.associateBy { it.packageName }
             val groupedPackages = groups.flatMap { it.packageNames }.toSet()
@@ -399,6 +421,9 @@ class PrefsHelper(context: Context) {
                     compareByDescending<MainItem> { it.lastLaunchedAt(lastLaunched) }
                         .thenBy { it.sortLabel() }
                 )
+                // Manual: user's drag order; unlisted items keep the
+                // groups-first order built above, after the listed ones.
+                SortMode.MANUAL -> HomeOrder.applyOrder(result, manualOrder) { it.identifier() }
             }
         }
 

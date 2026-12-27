@@ -26,7 +26,9 @@ object Backup {
         val sortMode: SortMode,
         val gridColumns: Int,
         val showLabels: Boolean,
-        val customLabels: Map<String, String> = emptyMap()
+        val customLabels: Map<String, String> = emptyMap(),
+        /** Manual home order identifiers ("app:<pkg>" / "group:<id>"). */
+        val homeOrder: List<String> = emptyList()
     )
 
     fun encode(data: Data): String {
@@ -54,6 +56,7 @@ object Backup {
         val labels = JSONObject()
         data.customLabels.forEach { (pkg, label) -> labels.put(pkg, label) }
         root.put("customLabels", labels)
+        root.put("homeOrder", JSONArray(data.homeOrder))
         return root.toString(2)
     }
 
@@ -101,6 +104,21 @@ object Backup {
             }
         }
 
+        // Manual order: keep only identifiers that still resolve against
+        // the (sanitized) selection/groups, first occurrence wins.
+        val groupIds = groups.map { it.id }.toSet()
+        val homeOrder = mutableListOf<String>()
+        val orderArr = root.optJSONArray("homeOrder") ?: JSONArray()
+        for (i in 0 until orderArr.length()) {
+            val id = orderArr.optString(i).trim()
+            val resolves = when {
+                id.startsWith("app:") -> id.removePrefix("app:") in selected
+                id.startsWith("group:") -> id.removePrefix("group:") in groupIds
+                else -> false
+            }
+            if (resolves && id !in homeOrder) homeOrder.add(id)
+        }
+
         val settings = root.optJSONObject("settings") ?: JSONObject()
         val columns = settings.optInt("gridColumns", 0)
         return Data(
@@ -109,7 +127,8 @@ object Backup {
             sortMode = SortMode.fromName(settings.optString("sortMode", null)),
             gridColumns = if (columns in listOf(0, 3, 4, 5)) columns else 0,
             showLabels = settings.optBoolean("showLabels", true),
-            customLabels = customLabels
+            customLabels = customLabels,
+            homeOrder = homeOrder
         )
     }
 }

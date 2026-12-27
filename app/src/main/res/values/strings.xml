@@ -47,7 +47,7 @@
     <string name="group_options_title">Group: %1$s</string>
     <string name="group_options_message">Choose an action for this group.</string>
     <string name="group_contents_title">%1$s — %2$d apps</string>
-    <string name="drag_to_group_hint">Tip: Long-press an app and drag it onto another to create a group.</string>
+    <string name="drag_to_group_hint">Tip: Long-press and drag onto a tile center to group, onto its edge to reorder. Long-press and release for App info.</string>
     <string name="added_to_group">Added to \"%1$s\"</string>
     <string name="group_renamed">Group renamed to \"%1$s\"</string>
     <string name="group_deleted">Group deleted</string>
@@ -67,6 +67,9 @@
     <string name="sort_groups_first">Groups first, then A–Z</string>
     <string name="sort_alphabetical">A–Z (groups and apps mixed)</string>
     <string name="sort_recent">Recently launched first</string>
+    <string name="sort_manual">Manual (drag tiles to reorder)</string>
+    <string name="manual_order_set">Manual order on — drag to a tile edge to reorder, center to group</string>
+    <string name="clear_search_to_reorder">Clear search to reorder</string>
     <string name="backup_title">Backup</string>
     <string name="backup_export">Export backup (JSON)</string>
     <string name="backup_import">Import backup</string>

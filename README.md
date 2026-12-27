@@ -12,8 +12,8 @@ Minimal, lightweight custom app launcher for Android 11–14 (API 30–34), desi
 - **Compact responsive grid** (3–5 columns depending on screen width) — tap to launch. **Display settings** (⋮ → Display): fixed 3/4/5 columns or auto, and show/hide tile labels (icons-only mode, also inside folders). Applied instantly, no refresh.
 - **Grouped folders with polished UI**: long-press an app and drag it onto another — creates a named group. **Closed folder (home screen):** icon-sized rounded/circular `MaterialCardView` container showing a mini-preview of 2–4 app icons (optionally up to 9) arranged in a balanced grid (2×2 for 2–4, 3×3 for 5–9), with folder name below — acts as a single tappable home-screen item (tap **anywhere** on icon/preview/label to open). **Tap → open:** triggers an animated expansion from the folder icon’s position (circular reveal) into a focused overlay with dimmed/blurred background. **Open folder view:** apps laid out in a scrollable grid (3 columns on phones, 4 on tablets, configurable to 3×3/4×4/5×5) with full-sized icons+labels on a customizable popup card panel (rounded 20dp, elevation 8dp); optional “large folder” pattern noted for future direct-on-home reveal. Drag app onto group / group onto app / group onto group to add/merge; long-press group to rename/delete/ungroup. **Remove from group:** while open, long-press an app inside the folder and drag it outside (onto dimmed background) — same drag interaction as creation — to remove; alternatively long-press shows “Remove from group” dialog; groups with ≤1 member dissolve to individual tiles.
 - **Stale-entry cleanup**: uninstalled apps are removed from the selection automatically (see [Removing apps / stale entries](#removing-apps--stale-entries)); disabled/non-launchable apps stay greyed-out with a toast, no crash.
-- **Sort order** (⋮ → Sort): groups first (default), A–Z with groups/apps mixed, or recently launched first (launch times stored locally in prefs, pruned to the selection; a group counts by its most recent member).
-- **Backup export/import** (⋮ → Backup): selection, groups, and display/sort settings as a JSON file via the system file picker — no storage permission. Import validates and sanitizes (unknown packages dropped from groups, single-member groups dissolve) and asks before replacing anything.
+- **Sort order** (⋮ → Sort): groups first (default), A–Z with groups/apps mixed, recently launched first (launch times stored locally in prefs, pruned to the selection; a group counts by its most recent member), or **Manual**. **Reorder by drag and drop**: long-press a tile (app or group) and drag it onto another tile's **edge** — green highlight inserts before, orange inserts after; dropping on the **center** (cyan) groups/adds/merges as before. The first reorder switches sort to Manual and the order persists across restarts and in backups; newly selected/grouped items append after the manual order. Reordering is disabled while a home search filter is active (clear search first).
+- **Backup export/import** (⋮ → Backup): selection, groups (including member order), manual home order, and display/sort settings as a JSON file via the system file picker — no storage permission. Import validates and sanitizes (unknown packages dropped from groups, single-member groups dissolve) and asks before replacing anything.
 - **Discreet settings access**: overflow menu (⋮ → Settings), button in empty state, and long-press on background.
 - **Keymapper-ready**: stable `MAIN/LAUNCHER` component, no root/service required.
 - **Offline, no permissions**, no background services, no analytics, minimal APK.
@@ -39,13 +39,13 @@ Minimal, lightweight custom app launcher for Android 11–14 (API 30–34), desi
 
 1. Select at least 2 apps in Settings (⋮ → Settings → check apps → Save).
 2. On main grid, **long-press one app** — drag shadow appears.
-3. **Drag it onto another app** and drop — a dialog prompts for group name (default: "Chrome + Maps"). Tap Create.
+3. **Drag it onto the center of another app** and drop — a dialog prompts for group name (default: "Chrome + Maps"). Tap Create.
 4. The grid now shows a **folder tile**: rounded container (56dp, 16dp radius, elevation 2dp) showing a mini-preview grid of member icons balanced (2→2×1, 3→2×2 with placeholder, 4→2×2, 5–6→3×2, 7–9→3×3) with folder name below.
 5. **Tap folder** → animated circular-reveal expansion from icon position into dimmed overlay (`#99000000`) + centered card panel; inside a scrollable grid (3 columns phone / 4 tablet) with full icons+labels; tap app to launch (overlay stays for multi-launch), tap dim or ✕ or Back to close with reverse reveal. Footer hint “Tap an app to launch”.
 6. **Drag another app onto the group** → adds to that group.
 7. **Drag group icon onto another app** → adds that app to the group.
 8. **Drag group onto group** → merges.
-9. **Long-press group (icon or tile)** → Rename / Delete / Ungroup.
+9. **Long-press group and release** → Rename / Delete / Ungroup. Long-press and drag a group tile to reorder it (edge drop) or merge it (center drop).
 10. If a grouped app is deselected in picker, it is automatically removed from its group; groups with <2 members are dissolved back to individuals (preserves selection, no data loss).
 
 Groups are stored in `SharedPreferences` as JSON (`app_groups`) and survive reboots.

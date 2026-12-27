@@ -12,7 +12,8 @@ class BackupTest {
         groups = listOf(AppGroup("g1", "Comms", listOf("com.mail", "com.chat"))),
         sortMode = SortMode.RECENT,
         gridColumns = 4,
-        showLabels = false
+        showLabels = false,
+        homeOrder = listOf("app:com.maps", "group:g1")
     )
 
     @Test
@@ -51,6 +52,18 @@ class BackupTest {
         assertEquals(SortMode.GROUPS_FIRST, data.sortMode)
         assertEquals(0, data.gridColumns)
         assertTrue(data.showLabels)
+    }
+
+    @Test
+    fun `home order sanitizes unresolvable identifiers`() {
+        val json = """
+            {"app":"hidden-launcher","version":1,
+             "selected":["com.a","com.b"],
+             "groups":[{"id":"g1","name":"Pair","pkgs":["com.a","com.b"]}],
+             "homeOrder":["app:com.b","app:com.gone","group:g1","group:nope","bogus","app:com.b"]}
+        """.trimIndent()
+        val data = Backup.decode(json)!!
+        assertEquals(listOf("app:com.b", "group:g1"), data.homeOrder)
     }
 
     @Test

@@ -44,12 +44,19 @@ object HomeState {
      * Cheap change detector for "is a refresh actually needed?".
      * Covers everything the home screen renders: selected packages and groups.
      */
-    fun selectionSignature(selected: Set<String>, groups: List<AppGroup>): String {
+    fun selectionSignature(
+        selected: Set<String>,
+        groups: List<AppGroup>,
+        sortMode: SortMode = SortMode.GROUPS_FIRST,
+        homeOrder: List<String> = emptyList()
+    ): String {
         val selection = selected.sorted().joinToString(",")
         val grouped = groups.sortedBy { it.id }.joinToString(";") { group ->
             "${group.id}:${group.name}:${group.packageNames.joinToString(",")}"
         }
-        return "$selection|$grouped"
+        // Sort mode + manual order are rendered state too: a reorder must
+        // not be mistaken for a no-op refresh or painted over by a stale one.
+        return "$selection|$grouped|${sortMode.name}|${homeOrder.joinToString(",")}"
     }
 }
 

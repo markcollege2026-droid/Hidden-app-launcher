@@ -12,7 +12,14 @@ enum class SortMode {
      * Most recently launched first (a group counts by its most recent
      * member); never-launched items last, alphabetical among themselves.
      */
-    RECENT;
+    RECENT,
+
+    /**
+     * The user's own drag-and-drop order (persisted item identifiers).
+     * Dragging a tile to another tile's edge switches to this mode;
+     * items not yet in the manual order follow in groups-first order.
+     */
+    MANUAL;
 
     companion object {
         fun fromName(name: String?): SortMode =

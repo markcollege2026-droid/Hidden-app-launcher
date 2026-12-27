@@ -175,6 +175,7 @@ class MainActivity : AppCompatActivity() {
             onGroupClicked = { group, members, anchor -> openFolderOverlay(group, members, anchor) },
             onGroupLongClicked = { group -> showGroupOptions(group) },
             onAppDroppedOnto = { dragged, target -> handleDrop(dragged, target) },
+            onReorder = { dragged, target, before -> handleReorder(dragged, target, before) },
             onRemoveFromGroupDropped = { groupId, pkg, target -> handleRemoveDropOnTarget(groupId, pkg, target) },
             iconLookup = { pkg -> appRepository.getCachedIcon(pkg) }
         )
@@ -251,7 +252,8 @@ class MainActivity : AppCompatActivity() {
         )
         val items = PrefsHelper.buildDisplayItems(
             displays, prefsHelper.getGroups(),
-            prefsHelper.getSortMode(), prefsHelper.getLastLaunched()
+            prefsHelper.getSortMode(), prefsHelper.getLastLaunched(),
+            prefsHelper.getHomeOrder()
         )
         showGrid(items)
         setLoading(displays.any { it.isPlaceholder })
@@ -483,7 +485,15 @@ class MainActivity : AppCompatActivity() {
 
     /** Signature of everything the grid renders; used to skip no-op refreshes. */
     private fun currentSignature(): String =
-        HomeState.selectionSignature(prefsHelper.getSelectedPackages(), prefsHelper.getGroups())
+        HomeState.selectionSignature(
+            prefsHelper.getSelectedPackages(), prefsHelper.getGroups(),
+            prefsHelper.getSortMode(), prefsHelper.getHomeOrder()
+        )
+
+    private fun signatureFor(selected: Set<String>, groups: List<AppGroup>): String =
+        HomeState.selectionSignature(
+            selected, groups, prefsHelper.getSortMode(), prefsHelper.getHomeOrder()
+        )
 
     private fun postUi(action: () -> Unit) {
         uiHandler.post {
@@ -521,13 +531,13 @@ class MainActivity : AppCompatActivity() {
         if (selected.isEmpty()) {
             // Genuine empty selection - no PackageManager work at all.
             showEmptyState()
-            completeRefresh(token, HomeState.selectionSignature(selected, prefsHelper.getGroups()))
+            completeRefresh(token, signatureFor(selected, prefsHelper.getGroups()))
             return
         }
 
         // Groups whose members were deselected dissolve here, as before.
         var groups = prefsHelper.pruneGroupsOnSelectionChange(selected)
-        var signature = HomeState.selectionSignature(selected, groups)
+        var signature = signatureFor(selected, groups)
 
         setLoading(true)
         val cached = appRepository.readCachedMetadata()
@@ -556,7 +566,7 @@ class MainActivity : AppCompatActivity() {
                 effectiveSelected = prefsHelper.removePackagesFromSelection(confirmedMissing)
                 for (pkg in confirmedMissing) appRepository.invalidatePackage(pkg)
                 groups = prefsHelper.pruneGroupsOnSelectionChange(effectiveSelected)
-                signature = HomeState.selectionSignature(effectiveSelected, groups)
+                signature = signatureFor(effectiveSelected, groups)
             }
 
             try {
@@ -577,7 +587,8 @@ class MainActivity : AppCompatActivity() {
             )
             val items = PrefsHelper.buildDisplayItems(
                 displays, groups,
-                prefsHelper.getSortMode(), prefsHelper.getLastLaunched()
+                prefsHelper.getSortMode(), prefsHelper.getLastLaunched(),
+                prefsHelper.getHomeOrder()
             )
             val paintedSignature = signature
             val paintedGroups = groups
@@ -918,6 +929,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Edge drop on the home grid: move [dragged] to just before/after
+     * [target] and persist that as the manual order. Reordering from any
+     * sort mode switches to Manual, so the drag always visibly sticks.
+     * Disabled while a search filter is active (the visible list is a
+     * subset; inserting relative to it would be guesswork).
+     */
+    private fun handleReorder(dragged: MainItem, target: MainItem, before: Boolean) {
+        val query = HomeSearch.effectiveQuery(
+            searchBar.visibility == View.VISIBLE, searchEdit.text.toString()
+        )
+        if (query.isNotBlank()) {
+            Toast.makeText(this, R.string.clear_search_to_reorder, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val ids = allItems.map { it.identifier() }
+        val newOrder = HomeOrder.move(ids, dragged.identifier(), target.identifier(), before)
+        if (newOrder == ids && prefsHelper.getSortMode() == SortMode.MANUAL) return
+        prefsHelper.setHomeOrder(newOrder)
+        if (prefsHelper.getSortMode() != SortMode.MANUAL) {
+            prefsHelper.setSortMode(SortMode.MANUAL)
+            Toast.makeText(this, R.string.manual_order_set, Toast.LENGTH_SHORT).show()
+        }
+        refreshApps()
+    }
+
     private fun handleDrop(dragged: MainItem, target: MainItem) {
         when {
             dragged is MainItem.App && target is MainItem.App -> {
@@ -1066,7 +1103,8 @@ class MainActivity : AppCompatActivity() {
         val options = listOf(
             SortMode.GROUPS_FIRST to getString(R.string.sort_groups_first),
             SortMode.ALPHABETICAL to getString(R.string.sort_alphabetical),
-            SortMode.RECENT to getString(R.string.sort_recent)
+            SortMode.RECENT to getString(R.string.sort_recent),
+            SortMode.MANUAL to getString(R.string.sort_manual)
         )
         val current = options.indexOfFirst { it.first == prefsHelper.getSortMode() }
         AlertDialog.Builder(this)

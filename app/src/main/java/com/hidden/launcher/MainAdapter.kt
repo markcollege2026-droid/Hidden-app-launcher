@@ -25,6 +25,8 @@ class MainAdapter(
     private val onGroupClicked: (AppGroup, List<SelectedAppDisplay>, View) -> Unit,
     private val onGroupLongClicked: (AppGroup) -> Unit,
     private val onAppDroppedOnto: (dragged: MainItem, target: MainItem) -> Unit,
+    /** Edge drop: reorder [dragged] to just before/after [target]. */
+    private val onReorder: (dragged: MainItem, target: MainItem, before: Boolean) -> Unit = { _, _, _ -> },
     private val onRemoveFromGroupDropped: (groupId: String, packageName: String, target: MainItem?) -> Unit = { _, _, _ -> },
     /** Live icon-cache lookup (repository LruCache); never touches PackageManager. */
     private val iconLookup: (String) -> Drawable? = { null }
@@ -161,23 +163,48 @@ class MainAdapter(
     override fun getItemCount(): Int = items.size
 
     private fun handleDragEvent(view: View, event: DragEvent, targetItem: MainItem): Boolean {
+        // Drags out of a folder ("remove:…") always mean remove/place, never
+        // reorder; home-tile drags split by drop zone (center = group,
+        // edge = reorder). ClipData itself is only readable on DROP, but
+        // the label is visible throughout.
+        val isRemoveDrag = event.clipDescription?.label?.toString() == "group_member"
+        fun highlight(zone: HomeOrder.DropZone) {
+            view.alpha = 0.5f
+            view.setBackgroundColor(
+                Color.parseColor(
+                    when {
+                        isRemoveDrag || zone == HomeOrder.DropZone.GROUP -> "#3300BCD4"
+                        zone == HomeOrder.DropZone.BEFORE -> "#334CAF50"
+                        else -> "#33FF9800"
+                    }
+                )
+            )
+        }
+        fun clearHighlight() {
+            view.alpha = tileAlpha(targetItem)
+            view.setBackgroundColor(Color.TRANSPARENT)
+        }
         when (event.action) {
             DragEvent.ACTION_DRAG_STARTED -> {
                 return event.clipDescription?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true
             }
             DragEvent.ACTION_DRAG_ENTERED -> {
-                view.alpha = 0.5f
-                view.setBackgroundColor(Color.parseColor("#3300BCD4"))
+                highlight(HomeOrder.dropZone(event.x, view.width))
+                return true
+            }
+            DragEvent.ACTION_DRAG_LOCATION -> {
+                // Live zone feedback: cyan center (group), green left edge
+                // (insert before), orange right edge (insert after).
+                highlight(HomeOrder.dropZone(event.x, view.width))
                 return true
             }
             DragEvent.ACTION_DRAG_EXITED -> {
-                view.alpha = tileAlpha(targetItem)
-                view.setBackgroundColor(Color.TRANSPARENT)
+                clearHighlight()
                 return true
             }
             DragEvent.ACTION_DROP -> {
-                view.alpha = tileAlpha(targetItem)
-                view.setBackgroundColor(Color.TRANSPARENT)
+                val zone = HomeOrder.dropZone(event.x, view.width)
+                clearHighlight()
                 val clipData = event.clipData
                 if (clipData != null && clipData.itemCount > 0) {
                     val draggedId = clipData.getItemAt(0).text.toString()
@@ -196,15 +223,18 @@ class MainAdapter(
                     } else {
                         val draggedItem = items.find { it.identifier() == draggedId }
                         if (draggedItem != null && draggedItem.identifier() != targetItem.identifier()) {
-                            onAppDroppedOnto(draggedItem, targetItem)
+                            when (zone) {
+                                HomeOrder.DropZone.GROUP -> onAppDroppedOnto(draggedItem, targetItem)
+                                HomeOrder.DropZone.BEFORE -> onReorder(draggedItem, targetItem, true)
+                                HomeOrder.DropZone.AFTER -> onReorder(draggedItem, targetItem, false)
+                            }
                         }
                     }
                 }
                 return true
             }
             DragEvent.ACTION_DRAG_ENDED -> {
-                view.alpha = tileAlpha(targetItem)
-                view.setBackgroundColor(Color.TRANSPARENT)
+                clearHighlight()
                 return true
             }
         }

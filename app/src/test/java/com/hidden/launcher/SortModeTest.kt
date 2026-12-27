@@ -69,9 +69,28 @@ class SortModeTest {
     }
 
     @Test
+    fun `manual order is honored including group tiles`() {
+        val items = PrefsHelper.buildDisplayItems(
+            displays, groups, SortMode.MANUAL,
+            manualOrder = listOf("app:com.zebra", "group:g1", "app:com.apple")
+        )
+        assertEquals(listOf("Zebra", "Messaging", "Apple"), labels(items))
+    }
+
+    @Test
+    fun `manual order appends unlisted items groups first`() {
+        val items = PrefsHelper.buildDisplayItems(
+            displays, groups, SortMode.MANUAL,
+            manualOrder = listOf("app:com.apple")
+        )
+        assertEquals(listOf("Apple", "Messaging", "Zebra"), labels(items))
+    }
+
+    @Test
     fun `unknown persisted name falls back to groups first`() {
         assertEquals(SortMode.GROUPS_FIRST, SortMode.fromName(null))
         assertEquals(SortMode.GROUPS_FIRST, SortMode.fromName("bogus"))
         assertEquals(SortMode.RECENT, SortMode.fromName("RECENT"))
+        assertEquals(SortMode.MANUAL, SortMode.fromName("MANUAL"))
     }
 }
