@@ -60,6 +60,38 @@ class HomeSearchTest {
     }
 
     @Test
+    fun `hidden search bar never filters, even with retained text`() {
+        // Rotation restores EditText text but not bar visibility; honouring
+        // that text stranded the grid filtered with no way to clear it.
+        assertEquals("", HomeSearch.effectiveQuery(searchVisible = false, rawText = "maps"))
+        assertEquals(
+            items,
+            HomeSearch.filterItems(items, HomeSearch.effectiveQuery(false, "maps"))
+        )
+    }
+
+    @Test
+    fun `visible search bar uses its text`() {
+        assertEquals("maps", HomeSearch.effectiveQuery(searchVisible = true, rawText = "maps"))
+    }
+
+    @Test
+    fun `clearing the query restores the full list`() {
+        val filtered = HomeSearch.filterItems(items, "maps")
+        assertEquals(1, filtered.size)
+        // Close/reopen always re-filter the full list with an empty query.
+        assertEquals(items, HomeSearch.filterItems(items, ""))
+    }
+
+    @Test
+    fun `filtering always applies to the full list, not the filtered subset`() {
+        // Typing then deleting characters must widen results again.
+        assertEquals(1, HomeSearch.filterItems(items, "maps").size)
+        assertEquals(2, HomeSearch.filterItems(items, "ma").size)
+        assertEquals(items.size, HomeSearch.filterItems(items, "").size)
+    }
+
+    @Test
     fun `query is trimmed`() {
         assertEquals(1, HomeSearch.filterItems(items, "  mail ").size)
     }

@@ -103,6 +103,9 @@ class MainActivity : AppCompatActivity() {
     /** Unfiltered grid items; [currentItems] is what search currently shows. */
     private var allItems: List<MainItem> = emptyList()
     private var currentOpenGroup: AppGroup? = null
+    /** Incremented on every folder open/close so a stale close animation
+     *  can never hide (or strand the dim of) a later overlay state. */
+    private var folderOverlayGeneration = 0
     private var anchorViewForAnimation: View? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -435,12 +438,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onBackPressed() {
-        if (searchBar.visibility == View.VISIBLE) {
-            closeSearch()
-            return
-        }
         if (folderOverlay.visibility == View.VISIBLE) {
             closeFolderOverlay()
+            return
+        }
+        if (searchBar.visibility == View.VISIBLE) {
+            closeSearch()
             return
         }
         super.onBackPressed()
@@ -711,22 +714,32 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openSearch() {
+        // Always start clean over the full list: never resurrect a previous
+        // query (closing clears it, but restored view state must not either).
+        if (searchEdit.text.isNotEmpty()) searchEdit.text.clear()
         searchBar.visibility = View.VISIBLE
+        applySearchFilter()
         searchEdit.requestFocus()
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.showSoftInput(searchEdit, InputMethodManager.SHOW_IMPLICIT)
     }
 
     private fun closeSearch() {
+        // Clear the query and hide the bar, then re-apply: with the bar
+        // hidden the effective query is empty, so this always restores the
+        // full, unfiltered list regardless of any retained text.
+        if (searchEdit.text.isNotEmpty()) searchEdit.text.clear()
         searchBar.visibility = View.GONE
-        if (searchEdit.text.isNotEmpty()) searchEdit.text.clear() // re-applies filter
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.hideSoftInputFromWindow(searchEdit.windowToken, 0)
+        searchEdit.clearFocus()
         applySearchFilter()
     }
 
     private fun applySearchFilter() {
-        val query = if (::searchEdit.isInitialized) searchEdit.text.toString() else ""
+        val query = if (::searchEdit.isInitialized) {
+            HomeSearch.effectiveQuery(searchBar.visibility == View.VISIBLE, searchEdit.text.toString())
+        } else ""
         val filtered = HomeSearch.filterItems(allItems, query)
         currentItems = filtered
         adapter.submitList(filtered)
@@ -740,6 +753,9 @@ class MainActivity : AppCompatActivity() {
     // ---- Folder overlay (open folder view) ----
 
     private fun openFolderOverlay(group: AppGroup, members: List<SelectedAppDisplay>, anchor: View) {
+        folderOverlayGeneration++
+        folderOverlay.animate().cancel()
+        folderCardPanel.animate().cancel()
         currentOpenGroup = group
         anchorViewForAnimation = anchor
         folderTitle.text = getString(R.string.group_contents_title, group.name, members.size)
@@ -784,6 +800,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun closeFolderOverlay() {
         if (folderOverlay.visibility != View.VISIBLE) return
+        val generation = ++folderOverlayGeneration
         val anchor = anchorViewForAnimation
         if (anchor != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             val overlayLoc = IntArray(2)
@@ -800,8 +817,14 @@ class MainActivity : AppCompatActivity() {
             )
             anim.duration = 260
             anim.addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
+                override fun onAnimationEnd(animation: Animator) = finishClose()
+                override fun onAnimationCancel(animation: Animator) = finishClose()
+                private fun finishClose() {
+                    // Only the latest close may hide the overlay; if it was
+                    // reopened meanwhile, this stale animator must not touch it.
+                    if (generation != folderOverlayGeneration) return
                     folderOverlay.visibility = View.GONE
+                    folderOverlay.alpha = 1f
                     currentOpenGroup = null
                     anchorViewForAnimation = null
                 }
@@ -810,9 +833,12 @@ class MainActivity : AppCompatActivity() {
             folderCardPanel.animate().alpha(0f).scaleX(0.85f).scaleY(0.85f).setDuration(220).start()
         } else {
             folderOverlay.animate().alpha(0f).setDuration(180).withEndAction {
-                folderOverlay.visibility = View.GONE
-                currentOpenGroup = null
-                anchorViewForAnimation = null
+                if (generation == folderOverlayGeneration) {
+                    folderOverlay.visibility = View.GONE
+                    folderOverlay.alpha = 1f
+                    currentOpenGroup = null
+                    anchorViewForAnimation = null
+                }
             }.start()
         }
     }

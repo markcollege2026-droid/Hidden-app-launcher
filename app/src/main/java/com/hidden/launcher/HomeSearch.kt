@@ -11,6 +11,15 @@ package com.hidden.launcher
  */
 object HomeSearch {
 
+    /**
+     * The query that may filter the grid. A hidden search bar must never
+     * filter: text can outlive the bar (e.g. view-state restoration after
+     * rotation restores the EditText but not the bar's visibility), and
+     * honouring it would strand the grid filtered with no way to clear it.
+     */
+    fun effectiveQuery(searchVisible: Boolean, rawText: String): String =
+        if (searchVisible) rawText else ""
+
     fun filterItems(items: List<MainItem>, query: String): List<MainItem> {
         val q = query.trim().lowercase()
         if (q.isEmpty()) return items

@@ -46,6 +46,34 @@ class MainAdapter(
         private const val TYPE_APP = 0
         private const val TYPE_GROUP = 1
         private const val PAYLOAD_ICON = "icon"
+
+        /**
+         * Resting alpha for a tile. Every bind must set exactly this (and a
+         * transparent background): drag feedback temporarily dims views, and
+         * a recycled holder that keeps that dim strands the next tile grey.
+         */
+        fun tileAlpha(isPlaceholder: Boolean, isAvailable: Boolean, launchable: Boolean): Float =
+            when {
+                isPlaceholder -> 0.5f
+                !isAvailable || !launchable -> 0.4f
+                else -> 1.0f
+            }
+
+        fun tileAlpha(item: MainItem): Float = when (item) {
+            is MainItem.App -> tileAlpha(
+                item.display.isPlaceholder, item.display.isAvailable, item.display.launchable
+            )
+            // A folder tile itself is never dimmed; unavailable members dim
+            // only their preview icons.
+            is MainItem.Group -> 1.0f
+        }
+    }
+
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        // Never let drag/search-era dimming ride a recycled holder.
+        holder.itemView.alpha = 1.0f
+        holder.itemView.setBackgroundColor(Color.TRANSPARENT)
+        super.onViewRecycled(holder)
     }
 
     fun submitList(newItems: List<MainItem>) {
@@ -135,12 +163,12 @@ class MainAdapter(
                 return true
             }
             DragEvent.ACTION_DRAG_EXITED -> {
-                view.alpha = 1.0f
+                view.alpha = tileAlpha(targetItem)
                 view.setBackgroundColor(Color.TRANSPARENT)
                 return true
             }
             DragEvent.ACTION_DROP -> {
-                view.alpha = 1.0f
+                view.alpha = tileAlpha(targetItem)
                 view.setBackgroundColor(Color.TRANSPARENT)
                 val clipData = event.clipData
                 if (clipData != null && clipData.itemCount > 0) {
@@ -167,7 +195,7 @@ class MainAdapter(
                 return true
             }
             DragEvent.ACTION_DRAG_ENDED -> {
-                view.alpha = 1.0f
+                view.alpha = tileAlpha(targetItem)
                 view.setBackgroundColor(Color.TRANSPARENT)
                 return true
             }
@@ -181,11 +209,13 @@ class MainAdapter(
 
         fun bind(item: MainItem.App) {
             val app = item.display
+            itemView.alpha = tileAlpha(app.isPlaceholder, app.isAvailable, app.launchable)
+            itemView.setBackgroundColor(Color.TRANSPARENT)
             if (app.isPlaceholder) {
                 // Metadata is still loading: lightweight skeleton tile, not an error.
                 labelView.text = ""
+                labelView.visibility = if (showLabels) View.VISIBLE else View.GONE
                 iconView.setImageResource(R.drawable.ic_app_placeholder)
-                itemView.alpha = 0.5f
                 itemView.setOnClickListener(null)
                 itemView.setOnLongClickListener(null)
                 return
@@ -195,12 +225,9 @@ class MainAdapter(
             bindIcon(app)
 
             if (!app.isAvailable || !app.launchable) {
-                itemView.alpha = 0.4f
                 labelView.text = if (!app.isAvailable) {
                     "${app.label}\n(${itemView.context.getString(R.string.unavailable)})"
                 } else app.label
-            } else {
-                itemView.alpha = 1.0f
             }
 
             itemView.setOnClickListener {
@@ -249,6 +276,10 @@ class MainAdapter(
         private val previewGrid: GridLayout = itemView.findViewById(R.id.previewGrid)
 
         fun bind(item: MainItem.Group) {
+            // Group tiles are never dimmed at rest; reset unconditionally so
+            // drag feedback on a recycled holder cannot strand this tile grey.
+            itemView.alpha = tileAlpha(item)
+            itemView.setBackgroundColor(Color.TRANSPARENT)
             val group = item.group
             val members = item.memberDisplays
             labelView.text = group.name

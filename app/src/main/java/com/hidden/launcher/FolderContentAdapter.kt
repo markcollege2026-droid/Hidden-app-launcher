@@ -1,6 +1,7 @@
 package com.hidden.launcher
 
 import android.content.ClipData
+import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.view.LayoutInflater
@@ -59,11 +60,18 @@ class FolderContentAdapter(
 
     override fun getItemCount(): Int = items.size
 
+    override fun onViewRecycled(holder: ViewHolder) {
+        holder.itemView.alpha = 1.0f
+        holder.itemView.setBackgroundColor(Color.TRANSPARENT)
+        super.onViewRecycled(holder)
+    }
+
     inner class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val iconView: ImageView = itemView.findViewById(R.id.appIcon)
         private val labelView: TextView = itemView.findViewById(R.id.appLabel)
 
         fun bind(item: SelectedAppDisplay) {
+            itemView.setBackgroundColor(Color.TRANSPARENT)
             labelView.text = item.label
             labelView.visibility = if (showLabels) View.VISIBLE else View.GONE
             val icon = if (item.isPlaceholder) null else iconOverrides[item.packageName] ?: item.icon
