@@ -28,6 +28,12 @@ object HomeOrder {
     }
 
     /**
+     * Inside an open folder there is no grouping action, so the whole tile
+     * splits in half: left half inserts before, right half after.
+     */
+    fun insertBefore(x: Float, width: Int): Boolean = width <= 0 || x < width / 2f
+
+    /**
      * Move [draggedId] to just before/after [targetId] in [ids].
      * Returns the new order, or [ids] unchanged when the move is a no-op
      * (same tile, already in place, or either id unknown).

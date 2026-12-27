@@ -242,6 +242,24 @@ class PrefsHelper(context: Context) {
         setGroups(groups)
     }
 
+    /**
+     * Reorder a member within its group (drag onto another member inside
+     * the open folder). Persists the new member order, which also drives
+     * the folder preview order. Returns true when the order changed.
+     */
+    fun reorderGroupMember(
+        groupId: String,
+        draggedPackage: String,
+        targetPackage: String,
+        before: Boolean
+    ): Boolean {
+        val groups = getGroups()
+        val updated = reorderMembers(groups, groupId, draggedPackage, targetPackage, before)
+        if (updated == groups) return false
+        setGroups(updated)
+        return true
+    }
+
     fun removeFromGroup(groupId: String, packageName: String) {
         val groups = getGroups().mapNotNull { g ->
             if (g.id == groupId) {
@@ -365,6 +383,22 @@ class PrefsHelper(context: Context) {
                     else -> g.copy(packageNames = remaining)
                 }
             }
+
+        /** Pure member reorder; unknown group/member leaves groups untouched. */
+        fun reorderMembers(
+            groups: List<AppGroup>,
+            groupId: String,
+            draggedPackage: String,
+            targetPackage: String,
+            before: Boolean
+        ): List<AppGroup> = groups.map { g ->
+            if (g.id != groupId) g
+            else g.copy(
+                packageNames = HomeOrder.move(
+                    g.packageNames, draggedPackage, targetPackage, before
+                )
+            )
+        }
 
         // Filter list to only selected packages - never expose unselected
         fun filterToSelected(allApps: List<AppInfo>, selected: Set<String>): List<AppInfo> {

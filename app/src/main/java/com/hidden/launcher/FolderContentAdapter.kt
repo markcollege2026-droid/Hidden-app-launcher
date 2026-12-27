@@ -1,9 +1,11 @@
 package com.hidden.launcher
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.os.Build
+import android.view.DragEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -12,8 +14,11 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 
 /**
- * Adapter for open folder view: scrollable grid with full-sized icons and labels
- * Long-press to remove uses same drag interaction as grouping — folder shrinks to icon on drag start
+ * Adapter for the open folder view: scrollable grid with full-sized icons
+ * and labels. Long-press-and-release opens App info (remove options for an
+ * unavailable member); long-press-drag onto another member reorders within
+ * the group (left half = before, right half = after); dragging outside the
+ * folder panel removes the member (handled by the activity's drop targets).
  */
 class FolderContentAdapter(
     private val onAppClicked: (SelectedAppDisplay) -> Unit,
@@ -21,7 +26,8 @@ class FolderContentAdapter(
     private val onAppLongClicked: ((SelectedAppDisplay) -> Unit)? = null,
     /** Long-press-and-release on an installed member: open App info. */
     private val onAppInfoClicked: ((SelectedAppDisplay) -> Unit)? = null,
-    private val onDragStarted: (() -> Unit)? = null,
+    /** Drop on another member: reorder dragged package before/after target. */
+    private val onMemberReorder: (draggedPackage: String, targetPackage: String, before: Boolean) -> Unit = { _, _, _ -> },
     /** Live icon-cache lookup (repository LruCache); never touches PackageManager. */
     private val iconLookup: (String) -> Drawable? = { null }
 ) : RecyclerView.Adapter<FolderContentAdapter.ViewHolder>() {
@@ -67,7 +73,70 @@ class FolderContentAdapter(
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        holder.bind(items[position])
+        val item = items[position]
+        holder.bind(item)
+        holder.itemView.setOnDragListener { v, event ->
+            handleDragEvent(v, event, item)
+        }
+    }
+
+    private fun restingAlpha(item: SelectedAppDisplay): Float =
+        MainAdapter.tileAlpha(item.isPlaceholder, item.isAvailable, item.launchable)
+
+    private fun handleDragEvent(
+        view: View,
+        event: DragEvent,
+        target: SelectedAppDisplay
+    ): Boolean {
+        fun highlight() {
+            view.alpha = 0.5f
+            view.setBackgroundColor(
+                Color.parseColor(
+                    if (HomeOrder.insertBefore(event.x, view.width)) {
+                        "#334CAF50" // insert before
+                    } else {
+                        "#33FF9800" // insert after
+                    }
+                )
+            )
+        }
+        fun clearHighlight() {
+            view.alpha = restingAlpha(target)
+            view.setBackgroundColor(Color.TRANSPARENT)
+        }
+        when (event.action) {
+            DragEvent.ACTION_DRAG_STARTED -> {
+                return event.clipDescription?.label?.toString() == "group_member" &&
+                    event.clipDescription?.hasMimeType(
+                        ClipDescription.MIMETYPE_TEXT_PLAIN
+                    ) == true
+            }
+            DragEvent.ACTION_DRAG_ENTERED, DragEvent.ACTION_DRAG_LOCATION -> {
+                highlight()
+                return true
+            }
+            DragEvent.ACTION_DRAG_EXITED -> {
+                clearHighlight()
+                return true
+            }
+            DragEvent.ACTION_DROP -> {
+                val before = HomeOrder.insertBefore(event.x, view.width)
+                clearHighlight()
+                val text = event.clipData?.getItemAt(0)?.text?.toString() ?: return true
+                val parts = text.split(":", limit = 3)
+                if (parts.size == 3 && parts[0] == "remove" &&
+                    parts[1] == currentGroupId && parts[2] != target.packageName
+                ) {
+                    onMemberReorder(parts[2], target.packageName, before)
+                }
+                return true
+            }
+            DragEvent.ACTION_DRAG_ENDED -> {
+                clearHighlight()
+                return true
+            }
+        }
+        return false
     }
 
     override fun getItemCount(): Int = items.size
@@ -133,9 +202,6 @@ class FolderContentAdapter(
                             v.startDrag(clip, shadow, null, 0)
                         }
                         v.alpha = 0.7f
-                        // Notify activity to shrink folder back to icon so
-                        // home slots are visible for placement.
-                        onDragStarted?.invoke()
                     }
                 }
             )

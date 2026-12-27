@@ -153,10 +153,17 @@ class MainActivity : AppCompatActivity() {
                 }
             },
             onAppInfoClicked = { display -> openAppInfo(display.packageName) },
-            onDragStarted = {
-                // Shrink folder back to its icon so home slots are visible for placement
-                // Same drag interaction as creation — group blocks slots, so it must shrink
-                closeFolderOverlay()
+            onMemberReorder = { draggedPkg, targetPkg, before ->
+                currentOpenGroup?.let { group ->
+                    if (prefsHelper.reorderGroupMember(
+                            group.id, draggedPkg, targetPkg, before
+                        )
+                    ) {
+                        // Refresh re-renders the open folder in the new
+                        // member order and updates the folder preview.
+                        refreshApps()
+                    }
+                }
             },
             iconLookup = { pkg -> appRepository.getCachedIcon(pkg) }
         )
@@ -167,6 +174,7 @@ class MainActivity : AppCompatActivity() {
         folderDim.setOnClickListener { closeFolderOverlay() }
         folderClose.setOnClickListener { closeFolderOverlay() }
         folderCardPanel.setOnClickListener { /* consume */ }
+        setupFolderDropOut()
 
         adapter = MainAdapter(
             onAppClicked = { display -> launchApp(display) },
@@ -305,6 +313,36 @@ class MainActivity : AppCompatActivity() {
             // For simplicity, let recyclerView handle; root only handles if recyclerView didn't
             false
         }
+    }
+
+    /**
+     * Dragging a folder member outside the member grid removes it from the
+     * group (it becomes a standalone tile): drop on the dimmed background
+     * or on empty panel space. Dropping on another member reorders instead
+     * (FolderContentAdapter); dropping back on itself does nothing.
+     */
+    private fun setupFolderDropOut() {
+        val dropOutListener = View.OnDragListener { _, event ->
+            when (event.action) {
+                DragEvent.ACTION_DRAG_STARTED ->
+                    event.clipDescription?.label?.toString() == "group_member"
+                DragEvent.ACTION_DROP -> {
+                    val text = event.clipData?.getItemAt(0)?.text?.toString() ?: ""
+                    val parts = text.split(":", limit = 3)
+                    if (parts.size == 3 && parts[0] == "remove") {
+                        handleRemoveFromGroup(parts[1], parts[2])
+                    }
+                    true
+                }
+                DragEvent.ACTION_DRAG_ENTERED,
+                DragEvent.ACTION_DRAG_LOCATION,
+                DragEvent.ACTION_DRAG_EXITED,
+                DragEvent.ACTION_DRAG_ENDED -> true
+                else -> false
+            }
+        }
+        folderDim.setOnDragListener(dropOutListener)
+        folderCardPanel.setOnDragListener(dropOutListener)
     }
 
     private fun handleRemoveDropOnTarget(groupId: String, pkg: String, target: MainItem?) {
