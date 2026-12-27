@@ -14,13 +14,17 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.DragEvent
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewAnimationUtils
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -53,6 +57,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var toolbar: Toolbar
     private lateinit var hintText: TextView
     private lateinit var loadingIndicator: View
+    private lateinit var searchBar: View
+    private lateinit var searchEdit: EditText
+    private lateinit var noResultsText: TextView
 
     private lateinit var adapter: MainAdapter
 
@@ -77,6 +84,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var folderContentAdapter: FolderContentAdapter
 
     private var currentItems: List<MainItem> = emptyList()
+    /** Unfiltered grid items; [currentItems] is what search currently shows. */
+    private var allItems: List<MainItem> = emptyList()
     private var currentOpenGroup: AppGroup? = null
     private var anchorViewForAnimation: View? = null
 
@@ -97,6 +106,17 @@ class MainActivity : AppCompatActivity() {
         emptyButton = findViewById(R.id.emptyButton)
         hintText = findViewById(R.id.hintText)
         loadingIndicator = findViewById(R.id.loadingIndicator)
+        searchBar = findViewById(R.id.searchBar)
+        searchEdit = findViewById(R.id.searchEdit)
+        noResultsText = findViewById(R.id.noResultsText)
+        findViewById<ImageButton>(R.id.searchClose).setOnClickListener { closeSearch() }
+        searchEdit.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                applySearchFilter()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
 
         folderOverlay = findViewById(R.id.folderOverlay)
         folderDim = findViewById(R.id.folderDim)
@@ -157,7 +177,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         recyclerView.setOnLongClickListener {
-            if (currentItems.isEmpty()) {
+            if (allItems.isEmpty()) {
                 openSettings()
                 true
             } else false
@@ -388,6 +408,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onBackPressed() {
+        if (searchBar.visibility == View.VISIBLE) {
+            closeSearch()
+            return
+        }
         if (folderOverlay.visibility == View.VISIBLE) {
             closeFolderOverlay()
             return
@@ -630,7 +654,9 @@ class MainActivity : AppCompatActivity() {
      * app information is still loading.
      */
     private fun showEmptyState() {
+        allItems = emptyList()
         currentItems = emptyList()
+        noResultsText.visibility = View.GONE
         adapter.submitList(emptyList())
         setLoading(false)
         recyclerView.visibility = View.GONE
@@ -641,8 +667,41 @@ class MainActivity : AppCompatActivity() {
     private fun showGrid(items: List<MainItem>) {
         emptyView.visibility = View.GONE
         recyclerView.visibility = View.VISIBLE
-        currentItems = items
-        adapter.submitList(items)
+        allItems = items
+        applySearchFilter()
+    }
+
+    // ---- Home search (filters already-rendered items; no refresh, no PM work) ----
+
+    private fun toggleSearch() {
+        if (searchBar.visibility == View.VISIBLE) closeSearch() else openSearch()
+    }
+
+    private fun openSearch() {
+        searchBar.visibility = View.VISIBLE
+        searchEdit.requestFocus()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showSoftInput(searchEdit, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun closeSearch() {
+        searchBar.visibility = View.GONE
+        if (searchEdit.text.isNotEmpty()) searchEdit.text.clear() // re-applies filter
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(searchEdit.windowToken, 0)
+        applySearchFilter()
+    }
+
+    private fun applySearchFilter() {
+        val query = if (::searchEdit.isInitialized) searchEdit.text.toString() else ""
+        val filtered = HomeSearch.filterItems(allItems, query)
+        currentItems = filtered
+        adapter.submitList(filtered)
+        val noResults = query.isNotBlank() && filtered.isEmpty() && allItems.isNotEmpty()
+        noResultsText.visibility = if (noResults) View.VISIBLE else View.GONE
+        if (allItems.isNotEmpty()) {
+            recyclerView.visibility = if (noResults) View.GONE else View.VISIBLE
+        }
     }
 
     // ---- Folder overlay (open folder view) ----
@@ -871,6 +930,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         return when (item.itemId) {
+            R.id.action_search -> {
+                toggleSearch()
+                true
+            }
             R.id.action_settings -> {
                 openSettings()
                 true

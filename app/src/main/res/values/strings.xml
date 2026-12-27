@@ -55,4 +55,8 @@
     <string name="rename_group_title">Rename Group</string>
     <string name="new_name_hint">New name</string>
     <string name="no_apps_in_group">No apps</string>
+    <string name="search">Search</string>
+    <string name="search_home_hint">Search selected apps…</string>
+    <string name="close_search">Close search</string>
+    <string name="no_search_results">No selected apps match your search.</string>
 </resources>
