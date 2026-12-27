@@ -9,11 +9,15 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 
 class PickerAdapter(
-    private val onCheckedChanged: (String, Boolean) -> Unit
+    private val onCheckedChanged: (String, Boolean) -> Unit,
+    private val onAppLongClicked: (AppInfo) -> Unit = {}
 ) : RecyclerView.Adapter<PickerAdapter.ViewHolder>() {
 
     private var apps: List<AppInfo> = emptyList()
     private var selected: Set<String> = emptySet()
+
+    /** Custom tile labels, shown next to the app's own name. */
+    var customLabels: Map<String, String> = emptyMap()
 
     fun submitList(newApps: List<AppInfo>, newSelected: Set<String>) {
         apps = newApps
@@ -39,7 +43,8 @@ class PickerAdapter(
         private val checkBox: CheckBox = itemView.findViewById(R.id.checkBox)
 
         fun bind(app: AppInfo, isSelected: Boolean) {
-            labelView.text = app.label
+            val custom = customLabels[app.packageName]
+            labelView.text = if (custom.isNullOrBlank()) app.label else "$custom (${app.label})"
             packageView.text = app.packageName
             if (app.icon != null) {
                 iconView.setImageDrawable(app.icon)
@@ -58,6 +63,10 @@ class PickerAdapter(
                 val newChecked = !checkBox.isChecked
                 checkBox.isChecked = newChecked
                 // Listener will fire
+            }
+            itemView.setOnLongClickListener {
+                onAppLongClicked(app)
+                true
             }
         }
     }

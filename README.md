@@ -6,7 +6,7 @@ Minimal, lightweight custom app launcher for Android 11–14 (API 30–34), desi
 
 - **Displays ONLY selected apps** — never shows all apps by default. Empty state if nothing selected.
 - **Instant startup & refresh** — the first frame paints cached app names/tiles behind lightweight skeleton placeholders; metadata and icons stream in without ever flashing “No apps selected” when apps are selected.
-- **App picker** with search, icons, package names, and checkboxes.
+- **App picker** with search, icons, package names, and checkboxes. **Long-press an app in the picker** to rename its tile label (this launcher only; search/sort/folders use the custom name, included in backups), reset the label, or open Android **App info**.
 - **Home search** — tap the search icon in the toolbar and type to filter the selected apps/groups already on screen (matches labels and package names; a group matched only through some members shows just those). Pure in-memory filtering: no refresh and no PackageManager work while typing. ✕ or Back closes it.
 - **Persists selection** via `SharedPreferences` across restarts and reboots (no DB).
 - **Compact responsive grid** (3–5 columns depending on screen width) — tap to launch. **Display settings** (⋮ → Display): fixed 3/4/5 columns or auto, and show/hide tile labels (icons-only mode, also inside folders). Applied instantly, no refresh.
@@ -299,6 +299,7 @@ gradle/wrapper/
 - `SelectionPersistenceTest`: round-trip, duplicates, survive reboot.
 - `GroupTest`: buildDisplayItems grouping, sorting, JSON round-trip, pruning, groupingAction (create/add/merge), identifier format, drag-to-group creation.
 - `HomeLoadingTest`: empty selection is `EMPTY` (not loading), non-empty selection is `LOADING` (never the empty state), cached metadata paints labelled tiles instantly, unknown packages become placeholders, placeholders are replaced once metadata arrives, only selected packages are resolved/looked up, missing/disabled packages render unavailable, stale cache can never fake availability, selection signature changes with selection/groups.
+- `CustomLabelTest`: label override application, blank/same-name handling, backup inclusion.
 - `BackupTest`: JSON round-trip, rejection of non-backups, sanitization/group dissolution, defaults.
 - `SortModeTest`: groups-first/alphabetical/recent ordering, group recency, never-launched last.
 - `DisplaySettingsTest`: column resolution (auto vs fixed, clamping).

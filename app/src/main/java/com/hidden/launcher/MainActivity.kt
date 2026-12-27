@@ -226,11 +226,14 @@ class MainActivity : AppCompatActivity() {
             showEmptyState()
             return
         }
-        val displays = AppRepository.buildSelectedDisplays(
-            selectedPackages = selected,
-            cachedMetadata = appRepository.readCachedMetadata(),
-            availability = emptyMap(),
-            iconLookup = { pkg -> appRepository.getCachedIcon(pkg) }
+        val displays = PrefsHelper.applyCustomLabels(
+            AppRepository.buildSelectedDisplays(
+                selectedPackages = selected,
+                cachedMetadata = appRepository.readCachedMetadata(),
+                availability = emptyMap(),
+                iconLookup = { pkg -> appRepository.getCachedIcon(pkg) }
+            ),
+            prefsHelper.getCustomLabels()
         )
         val items = PrefsHelper.buildDisplayItems(
             displays, prefsHelper.getGroups(),
@@ -549,11 +552,14 @@ class MainActivity : AppCompatActivity() {
                 // Cache problems must never break rendering.
             }
 
-            val displays = AppRepository.buildSelectedDisplays(
-                selectedPackages = effectiveSelected,
-                cachedMetadata = cached,
-                availability = availability,
-                iconLookup = { pkg -> appRepository.getCachedIcon(pkg) }
+            val displays = PrefsHelper.applyCustomLabels(
+                AppRepository.buildSelectedDisplays(
+                    selectedPackages = effectiveSelected,
+                    cachedMetadata = cached,
+                    availability = availability,
+                    iconLookup = { pkg -> appRepository.getCachedIcon(pkg) }
+                ),
+                prefsHelper.getCustomLabels()
             )
             val items = PrefsHelper.buildDisplayItems(
                 displays, groups,

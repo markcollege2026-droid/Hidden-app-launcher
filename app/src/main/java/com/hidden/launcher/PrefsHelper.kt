@@ -114,6 +114,39 @@ class PrefsHelper(context: Context) {
         prefs.edit().putString(KEY_LAST_LAUNCHED, obj.toString()).apply()
     }
 
+    // --- Custom tile labels ---
+
+    /** Package -> user-chosen display label overriding the app's own name. */
+    fun getCustomLabels(): Map<String, String> {
+        val json = prefs.getString(KEY_CUSTOM_LABELS, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(json)
+            obj.keys().asSequence()
+                .map { it to obj.getString(it) }
+                .filter { it.second.isNotBlank() }
+                .toMap()
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+    /** Set a custom label; null/blank clears it back to the app's own name. */
+    fun setCustomLabel(packageName: String, label: String?) {
+        val updated = getCustomLabels().toMutableMap()
+        if (label.isNullOrBlank()) updated.remove(packageName)
+        else updated[packageName] = label.trim()
+        val obj = JSONObject()
+        updated.forEach { (pkg, value) -> obj.put(pkg, value) }
+        prefs.edit().putString(KEY_CUSTOM_LABELS, obj.toString()).apply()
+    }
+
+    fun setCustomLabels(labels: Map<String, String>) {
+        val obj = JSONObject()
+        labels.filterValues { it.isNotBlank() }
+            .forEach { (pkg, value) -> obj.put(pkg, value.trim()) }
+        prefs.edit().putString(KEY_CUSTOM_LABELS, obj.toString()).apply()
+    }
+
     // --- Backup ---
 
     fun currentBackup(): Backup.Data = Backup.Data(
@@ -121,7 +154,8 @@ class PrefsHelper(context: Context) {
         groups = getGroups(),
         sortMode = getSortMode(),
         gridColumns = getGridColumns(),
-        showLabels = getShowLabels()
+        showLabels = getShowLabels(),
+        customLabels = getCustomLabels()
     )
 
     /** Replace selection, groups and settings with a decoded backup. */
@@ -131,6 +165,7 @@ class PrefsHelper(context: Context) {
         setSortMode(data.sortMode)
         setGridColumns(data.gridColumns)
         setShowLabels(data.showLabels)
+        setCustomLabels(data.customLabels)
     }
 
     // --- Groups ---
@@ -265,6 +300,24 @@ class PrefsHelper(context: Context) {
         const val KEY_SHOW_LABELS = "show_labels"
         const val KEY_SORT_MODE = "sort_mode"
         const val KEY_LAST_LAUNCHED = "last_launched"
+        const val KEY_CUSTOM_LABELS = "custom_labels"
+
+        /**
+         * Apply custom label overrides to resolved displays. Pure; used for
+         * both the cached first paint and refreshed results so search, sort
+         * and folders all see the user's names.
+         */
+        fun applyCustomLabels(
+            displays: List<SelectedAppDisplay>,
+            customLabels: Map<String, String>
+        ): List<SelectedAppDisplay> {
+            if (customLabels.isEmpty()) return displays
+            return displays.map { display ->
+                val custom = customLabels[display.packageName]
+                if (custom.isNullOrBlank() || custom == display.label) display
+                else display.copy(label = custom)
+            }
+        }
 
         /**
          * Resolve the home grid span: an explicit user choice (clamped to a

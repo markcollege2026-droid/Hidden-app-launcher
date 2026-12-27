@@ -1,6 +1,10 @@
 package com.hidden.launcher
 
+import android.app.AlertDialog
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Menu
@@ -59,8 +63,10 @@ class AppPickerActivity : AppCompatActivity() {
             onCheckedChanged = { pkg, isChecked ->
                 if (isChecked) selectedSet.add(pkg) else selectedSet.remove(pkg)
                 updateCount()
-            }
+            },
+            onAppLongClicked = { app -> showAppOptions(app) }
         )
+        adapter.customLabels = prefsHelper.getCustomLabels()
 
         recyclerView.layoutManager = LinearLayoutManager(this)
         recyclerView.adapter = adapter
@@ -78,6 +84,73 @@ class AppPickerActivity : AppCompatActivity() {
         // Long-press hint: toolbar long press not needed
         loadApps()
         updateCount()
+    }
+
+    /**
+     * Long-press an app in the picker: rename its tile label (this launcher
+     * only), reset a custom label, or open Android's App info screen.
+     */
+    private fun showAppOptions(app: AppInfo) {
+        val hasCustom = !prefsHelper.getCustomLabels()[app.packageName].isNullOrBlank()
+        val options = mutableListOf(getString(R.string.rename_label))
+        if (hasCustom) options.add(getString(R.string.reset_label))
+        options.add(getString(R.string.app_info))
+        AlertDialog.Builder(this)
+            .setTitle(app.label)
+            .setItems(options.toTypedArray()) { _, which ->
+                when (options[which]) {
+                    getString(R.string.rename_label) -> showRenameLabelDialog(app)
+                    getString(R.string.reset_label) -> {
+                        prefsHelper.setCustomLabel(app.packageName, null)
+                        refreshCustomLabels()
+                    }
+                    else -> openAppInfo(app)
+                }
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
+    private fun showRenameLabelDialog(app: AppInfo) {
+        val current = prefsHelper.getCustomLabels()[app.packageName] ?: app.label
+        val edit = EditText(this).apply {
+            hint = getString(R.string.rename_label_hint)
+            setText(current)
+            selectAll()
+        }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.rename_label))
+            .setMessage(getString(R.string.rename_label_message, app.label))
+            .setView(edit)
+            .setPositiveButton(getString(R.string.ok)) { _, _ ->
+                // Saving the app's own name (or blank) clears the override.
+                val value = edit.text.toString().trim()
+                prefsHelper.setCustomLabel(
+                    app.packageName,
+                    if (value.isBlank() || value == app.label) null else value
+                )
+                refreshCustomLabels()
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
+    private fun refreshCustomLabels() {
+        adapter.customLabels = prefsHelper.getCustomLabels()
+        adapter.submitList(filteredApps, selectedSet)
+    }
+
+    private fun openAppInfo(app: AppInfo) {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + app.packageName)
+                )
+            )
+        } catch (e: Exception) {
+            Toast.makeText(this, R.string.app_info_failed, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun loadApps() {

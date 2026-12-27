@@ -25,7 +25,8 @@ object Backup {
         val groups: List<AppGroup>,
         val sortMode: SortMode,
         val gridColumns: Int,
-        val showLabels: Boolean
+        val showLabels: Boolean,
+        val customLabels: Map<String, String> = emptyMap()
     )
 
     fun encode(data: Data): String {
@@ -50,6 +51,9 @@ object Backup {
                 .put("gridColumns", data.gridColumns)
                 .put("showLabels", data.showLabels)
         )
+        val labels = JSONObject()
+        data.customLabels.forEach { (pkg, label) -> labels.put(pkg, label) }
+        root.put("customLabels", labels)
         return root.toString(2)
     }
 
@@ -88,6 +92,15 @@ object Backup {
             groups.add(AppGroup(id, name, members))
         }
 
+        val customLabels = mutableMapOf<String, String>()
+        val labelsObj = root.optJSONObject("customLabels")
+        if (labelsObj != null) {
+            for (pkg in labelsObj.keys()) {
+                val label = labelsObj.optString(pkg).trim()
+                if (pkg in selected && label.isNotEmpty()) customLabels[pkg] = label
+            }
+        }
+
         val settings = root.optJSONObject("settings") ?: JSONObject()
         val columns = settings.optInt("gridColumns", 0)
         return Data(
@@ -95,7 +108,8 @@ object Backup {
             groups = groups,
             sortMode = SortMode.fromName(settings.optString("sortMode", null)),
             gridColumns = if (columns in listOf(0, 3, 4, 5)) columns else 0,
-            showLabels = settings.optBoolean("showLabels", true)
+            showLabels = settings.optBoolean("showLabels", true),
+            customLabels = customLabels
         )
     }
 }
