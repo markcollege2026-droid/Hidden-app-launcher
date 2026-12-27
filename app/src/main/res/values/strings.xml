@@ -63,4 +63,8 @@
     <string name="columns_auto">Columns: Auto (by screen width)</string>
     <string name="columns_fixed">Columns: %1$d</string>
     <string name="show_labels">Show app labels</string>
+    <string name="sort_title">Sort</string>
+    <string name="sort_groups_first">Groups first, then A–Z</string>
+    <string name="sort_alphabetical">A–Z (groups and apps mixed)</string>
+    <string name="sort_recent">Recently launched first</string>
 </resources>

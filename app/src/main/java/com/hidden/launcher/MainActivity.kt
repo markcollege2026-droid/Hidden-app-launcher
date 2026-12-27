@@ -220,7 +220,10 @@ class MainActivity : AppCompatActivity() {
             availability = emptyMap(),
             iconLookup = { pkg -> appRepository.getCachedIcon(pkg) }
         )
-        val items = PrefsHelper.buildDisplayItems(displays, prefsHelper.getGroups())
+        val items = PrefsHelper.buildDisplayItems(
+            displays, prefsHelper.getGroups(),
+            prefsHelper.getSortMode(), prefsHelper.getLastLaunched()
+        )
         showGrid(items)
         setLoading(displays.any { it.isPlaceholder })
     }
@@ -540,7 +543,10 @@ class MainActivity : AppCompatActivity() {
                 availability = availability,
                 iconLookup = { pkg -> appRepository.getCachedIcon(pkg) }
             )
-            val items = PrefsHelper.buildDisplayItems(displays, groups)
+            val items = PrefsHelper.buildDisplayItems(
+                displays, groups,
+                prefsHelper.getSortMode(), prefsHelper.getLastLaunched()
+            )
             val paintedSignature = signature
             val paintedGroups = groups
 
@@ -822,6 +828,7 @@ class MainActivity : AppCompatActivity() {
         try {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(intent)
+            prefsHelper.recordLaunch(display.packageName)
         } catch (e: SecurityException) {
             Toast.makeText(this, getString(R.string.launch_security_error), Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
@@ -973,6 +980,24 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showSortDialog() {
+        val options = listOf(
+            SortMode.GROUPS_FIRST to getString(R.string.sort_groups_first),
+            SortMode.ALPHABETICAL to getString(R.string.sort_alphabetical),
+            SortMode.RECENT to getString(R.string.sort_recent)
+        )
+        val current = options.indexOfFirst { it.first == prefsHelper.getSortMode() }
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.sort_title))
+            .setSingleChoiceItems(options.map { it.second }.toTypedArray(), current) { dialog, which ->
+                prefsHelper.setSortMode(options[which].first)
+                dialog.dismiss()
+                refreshApps()
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
+
     private fun openSettings() {
         awaitingSettingsResult = true
         val intent = Intent(this, AppPickerActivity::class.java)
@@ -988,6 +1013,10 @@ class MainActivity : AppCompatActivity() {
         return when (item.itemId) {
             R.id.action_search -> {
                 toggleSearch()
+                true
+            }
+            R.id.action_sort -> {
+                showSortDialog()
                 true
             }
             R.id.action_display -> {

@@ -8,6 +8,11 @@
         android:icon="@android:drawable/ic_menu_search"
         app:showAsAction="ifRoom" />
     <item
+        android:id="@+id/action_sort"
+        android:orderInCategory="40"
+        android:title="@string/sort_title"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_display"
         android:orderInCategory="50"
         android:title="@string/display_settings"

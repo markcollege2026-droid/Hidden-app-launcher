@@ -79,6 +79,41 @@ class PrefsHelper(context: Context) {
         prefs.edit().putBoolean(KEY_SHOW_LABELS, show).apply()
     }
 
+    // --- Sort order & launch history ---
+
+    fun getSortMode(): SortMode =
+        SortMode.fromName(prefs.getString(KEY_SORT_MODE, null))
+
+    fun setSortMode(mode: SortMode) {
+        prefs.edit().putString(KEY_SORT_MODE, mode.name).apply()
+    }
+
+    /** Package -> last launch time (epoch millis), only for selected apps. */
+    fun getLastLaunched(): Map<String, Long> {
+        val json = prefs.getString(KEY_LAST_LAUNCHED, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(json)
+            obj.keys().asSequence().associateWith { obj.getLong(it) }
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+    /**
+     * Record a launch for "recently launched" sorting. One tiny prefs write
+     * on launch only; entries for deselected apps are pruned at the same time.
+     */
+    fun recordLaunch(packageName: String, nowMillis: Long = System.currentTimeMillis()) {
+        val selected = getSelectedPackages()
+        val updated = getLastLaunched()
+            .filterKeys { it in selected }
+            .toMutableMap()
+        updated[packageName] = nowMillis
+        val obj = JSONObject()
+        updated.forEach { (pkg, time) -> obj.put(pkg, time) }
+        prefs.edit().putString(KEY_LAST_LAUNCHED, obj.toString()).apply()
+    }
+
     // --- Groups ---
 
     fun getGroups(): List<AppGroup> {
@@ -209,6 +244,8 @@ class PrefsHelper(context: Context) {
         const val KEY_GROUPS = "app_groups"
         const val KEY_GRID_COLUMNS = "grid_columns"
         const val KEY_SHOW_LABELS = "show_labels"
+        const val KEY_SORT_MODE = "sort_mode"
+        const val KEY_LAST_LAUNCHED = "last_launched"
 
         /**
          * Resolve the home grid span: an explicit user choice (clamped to a
@@ -258,7 +295,9 @@ class PrefsHelper(context: Context) {
          */
         fun buildDisplayItems(
             selectedDisplays: List<SelectedAppDisplay>,
-            groups: List<AppGroup>
+            groups: List<AppGroup>,
+            sortMode: SortMode = SortMode.GROUPS_FIRST,
+            lastLaunched: Map<String, Long> = emptyMap()
         ): List<MainItem> {
             val displayMap = selectedDisplays.associateBy { it.packageName }
             val groupedPackages = groups.flatMap { it.packageNames }.toSet()
@@ -281,12 +320,28 @@ class PrefsHelper(context: Context) {
                 result.add(MainItem.App(r))
             }
 
-            // Sort overall? Keep groups first then apps? Or intermix alphabetically?
-            // Current: groups sorted, then apps sorted - keeps groups prominent at top
-            // Alternative: sort all by label case-insensitive mixing.
-            // We'll keep groups first for clarity but could be sorted intermix if desired.
-            return result
+            return when (sortMode) {
+                SortMode.GROUPS_FIRST -> result
+                SortMode.ALPHABETICAL -> result.sortedBy { it.sortLabel() }
+                SortMode.RECENT -> result.sortedWith(
+                    compareByDescending<MainItem> { it.lastLaunchedAt(lastLaunched) }
+                        .thenBy { it.sortLabel() }
+                )
+            }
         }
+
+        private fun MainItem.sortLabel(): String = when (this) {
+            is MainItem.App -> display.label.lowercase()
+            is MainItem.Group -> group.name.lowercase()
+        }
+
+        /** A group counts as launched when its most recent member was. */
+        private fun MainItem.lastLaunchedAt(lastLaunched: Map<String, Long>): Long =
+            when (this) {
+                is MainItem.App -> lastLaunched[display.packageName] ?: 0L
+                is MainItem.Group ->
+                    group.packageNames.maxOfOrNull { lastLaunched[it] ?: 0L } ?: 0L
+            }
 
         /**
          * Decide grouping action when dragging source onto target.
